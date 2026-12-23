@@ -90,7 +90,10 @@ export function tarefasDoMinuto(
   const minuto = Math.floor(instanteMs / MINUTO_MS);
   return Object.entries(TAREFAS)
     .filter(([, t]) => minuto % (t.intervaloMs / MINUTO_MS) === 0)
-    .filter(([, t]) => String(env[t.interruptor] ?? '') !== '0')
+    .filter(([, t]) => {
+      const valor = env[t.interruptor];
+      return valor !== '0' && valor !== 0;
+    })
     .map(([nome, { passadas }]) => ({ nome, passadas }));
 }
 

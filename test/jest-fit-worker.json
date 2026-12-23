@@ -8,5 +8,6 @@
   },
   "moduleNameMapper": {
     "^\\./app-real$": "<rootDir>/worker/app-real-no-worker.ts"
-  }
+  },
+  "globalSetup": "<rootDir>/banco/bootstrap-role-de-limpeza.ts"
 }
