@@ -8,12 +8,17 @@ import {
 import { registrarConector } from '../dist/prisma/adaptador/conector-registrado.js';
 import { executarNaRequisicao } from '../dist/prisma/adaptador/contexto-da-requisicao.js';
 import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
+import { TAMANHO_MAXIMO_BYTES } from '../dist/storage/upload-de-midia.js';
 import {
   CABECALHO_DO_SEGREDO,
   CAMINHO_DAS_TAREFAS,
+  COM_CODIGO_NO_CAMINHO,
   comIpDoVisitante,
+  pedidoOculto,
+  pedidoRevelado,
   tarefaPedida,
 } from '../dist/worker/porta-de-entrada.js';
+import { RegistradorDoWorker } from '../dist/worker/registrador.js';
 import { executarTarefa, tarefasDoMinuto } from '../dist/worker/tarefas.js';
 
 const PORTA = 8080;
@@ -28,7 +33,10 @@ let subindo;
 function subir(ctx) {
   if (!subindo) {
     subindo = (async () => {
-      const app = await criarAppDeProducao({ abortOnError: false });
+      const app = await criarAppDeProducao({
+        abortOnError: false,
+        logger: new RegistradorDoWorker(),
+      });
       await app.listen(PORTA);
       return app;
     })();
@@ -51,13 +59,31 @@ function comBanco(env, ctx, trabalho) {
   return resposta;
 }
 
+const falhaInterna = () =>
+  Response.json(
+    { statusCode: 500, message: 'Internal server error' },
+    { status: 500 },
+  );
+
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(recebido, env, ctx) {
+    const { pathname } = new URL(recebido.url);
+    if (COM_CODIGO_NO_CAMINHO.test(pathname)) {
+      // Nada pode ser registrado aqui, nem erro solto: a linha levaria o
+      // endereço junto.
+      try {
+        await recebido.body?.pipeTo(new WritableStream());
+        return await env.EU_MESMO.fetch(
+          pedidoOculto(recebido, env.SEGREDO_DAS_TAREFAS),
+        );
+      } catch {
+        return falhaInterna();
+      }
+    }
     try {
-      const { pathname } = new URL(request.url);
       const tarefa = tarefaPedida(
         pathname,
-        request.headers,
+        recebido.headers,
         env.SEGREDO_DAS_TAREFAS,
       );
       if (tarefa) {
@@ -66,9 +92,21 @@ export default {
         );
         return new Response(null, { status: deuCerto ? 204 : 500 });
       }
-      const pedido = new Request(request, {
-        headers: comIpDoVisitante(request.headers),
-      });
+      const revelado = pedidoRevelado(recebido, env.SEGREDO_DAS_TAREFAS);
+      const request = revelado ?? recebido;
+      const headers = revelado
+        ? revelado.headers
+        : comIpDoVisitante(recebido.headers);
+      let pedido;
+      if (Number(headers.get('content-length')) > TAMANHO_MAXIMO_BYTES) {
+        // Nenhuma rota aceita isto, e o Back recusa pelo tamanho declarado, sem
+        // ler. Responder com o envio no meio derruba a conexão, e a pessoa vê
+        // erro de rede em vez do 413: lê e joga fora antes.
+        await request.body?.pipeTo(new WritableStream());
+        pedido = new Request(request.url, { method: request.method, headers });
+      } else {
+        pedido = new Request(request, { headers });
+      }
       return await comBanco(env, ctx, async () => {
         const r = await handleAsNodeRequest(PORTA, pedido);
         // Inteiro aqui dentro: depois da resposta a conexão fecha.
@@ -82,10 +120,7 @@ export default {
       console.error(
         JSON.stringify({ evento: 'entrada_falhou', detalhe: erro?.name }),
       );
-      return Response.json(
-        { statusCode: 500, message: 'Internal server error' },
-        { status: 500 },
-      );
+      return falhaInterna();
     }
   },
 

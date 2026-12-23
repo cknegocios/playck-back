@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   // Lido em execução: sem isto o cookie sai sem Secure e a trava do e-mail some.
-  "vars": { "NODE_ENV": "production" },
+  "vars": { "NODE_ENV": "production", "STORAGE_PROVEDOR": "supabase" },
   "workers_dev": false,
   "preview_urls": false,
   "placement": { "region": "aws:sa-east-1" },
@@ -17,7 +17,8 @@
   "hyperdrive": [
     { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }
   ],
-  // Rotas de convite e de senha levam token no caminho.
+  // Cada linha guardada leva o endereço do pedido: os que têm código no caminho
+  // passam pelo endereço neutro (`pedidoOculto`).
   "observability": {
     "enabled": true,
     "redact_query_string": true,

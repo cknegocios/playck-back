@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { fabricaDaRequisicao } from '../prisma/adaptador/conector-pg';
 import { registrarConector } from '../prisma/adaptador/conector-registrado';
@@ -10,7 +12,10 @@ import { AgendadorDeExclusao } from '../storage/agendador-de-exclusao.service';
 import {
   CABECALHO_DO_SEGREDO,
   CAMINHO_DAS_TAREFAS,
+  COM_CODIGO_NO_CAMINHO,
   comIpDoVisitante,
+  pedidoOculto,
+  pedidoRevelado,
   tarefaPedida,
 } from './porta-de-entrada';
 import { executarTarefa, TAREFAS, tarefasDoMinuto } from './tarefas';
@@ -136,5 +141,59 @@ describe('SPEC-091/D9 — em Workers, nenhum agendador arma temporizador', () =>
     registrarConector(undefined);
     criar().onModuleInit();
     expect(armar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SPEC-091 — o código do convite não fica nos registros', () => {
+  const SEGREDO = 's'.repeat(32);
+  const ENDERECO = 'https://api.exemplo/api/v1/public/invites/abc?x=1';
+  const pedido = new Request(ENDERECO, {
+    headers: {
+      'cf-connecting-ip': '203.0.113.7',
+      'do-connecting-ip': '9.9.9.9',
+      origin: 'https://app.exemplo',
+      'content-length': '1',
+    },
+  });
+
+  it('o endereço que a Cloudflare vê não tem o código', () => {
+    expect(pedidoOculto(pedido, SEGREDO).url).not.toContain('abc');
+  });
+
+  it('o pedido volta inteiro, com o IP de quem pediu e sem o segredo', () => {
+    const volta = pedidoRevelado(pedidoOculto(pedido, SEGREDO), SEGREDO);
+    expect(volta?.url).toBe(ENDERECO);
+    expect(volta?.method).toBe('GET');
+    expect(volta?.headers.get('do-connecting-ip')).toBe('203.0.113.7');
+    expect(volta?.headers.get('origin')).toBe('https://app.exemplo');
+    expect(volta?.headers.has(CABECALHO_DO_SEGREDO)).toBe(false);
+    // Vai sem corpo, e o tamanho declarado deixaria o Back esperando.
+    expect(volta?.headers.has('content-length')).toBe(false);
+  });
+
+  it.each([undefined, '', 'curto', 'x'.repeat(32)])(
+    'com o segredo %j ninguém escolhe endereço nem IP',
+    (segredo) => {
+      const forjado = pedidoOculto(pedido, segredo ?? '');
+      expect(pedidoRevelado(forjado, SEGREDO)).toBeNull();
+      expect(pedidoRevelado(pedidoOculto(pedido, SEGREDO), segredo)).toBeNull();
+    },
+  );
+
+  it('toda rota com `:token` no caminho está na lista', () => {
+    const raiz = join(__dirname, '..');
+    const rotas = globSync('**/*.controller.ts', { cwd: raiz }).flatMap(
+      (arquivo) => {
+        // Cada pedaço começa no `@Controller` dele.
+        const [, ...classes] = readFileSync(join(raiz, arquivo), 'utf8').split(
+          /@Controller\(/,
+        );
+        return classes
+          .filter((c) => /@(Get|Post|Put|Patch|Delete)\([^)]*:token/.test(c))
+          .map((c) => `/api/v1/${/^'([^']*)'/.exec(c)?.[1]}/codigo`);
+      },
+    );
+    expect(rotas.length).toBeGreaterThanOrEqual(3);
+    expect(rotas.filter((r) => !COM_CODIGO_NO_CAMINHO.test(r))).toEqual([]);
   });
 });

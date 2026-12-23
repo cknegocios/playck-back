@@ -315,6 +315,7 @@ jobs:
       SEED_ADMIN_SENHA: senha-ficticia-do-ci
       SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
       EMAIL_DA_PROVA: aluno1@playck-qa.demo
+      SUPABASE_CLI: 3.8.0
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -325,8 +326,25 @@ jobs:
       - name: Dependências
         run: |
           pnpm install --frozen-lockfile & RAIZ=$!
-          (cd worker && npm ci --no-audit --no-fund)
-          wait $RAIZ
+          (cd worker && npm ci --no-audit --no-fund) & WORKER=$!
+          # O Storage do Supabase, local: nenhuma chave de verdade entra no CI.
+          mkdir -p "$RUNNER_TEMP/sb" && cd "$RUNNER_TEMP/sb"
+          npx --yes supabase@$SUPABASE_CLI init --force > init.log 2>&1
+          npx supabase@$SUPABASE_CLI start -x gotrue,realtime,imgproxy,edge-runtime,logflare,vector,studio,postgres-meta,mailpit,supavisor,postgrest > start.log 2>&1 || { tail -40 start.log; exit 1; }
+          DB=$(docker ps --format '{{.Names}}' | grep '^supabase_db_')
+          docker exec "$DB" psql -U postgres -v ON_ERROR_STOP=1 -c "insert into storage.buckets (id, name, public) values ('playck-publico', 'playck-publico', true), ('playck-privado', 'playck-privado', false)"
+          npx supabase@$SUPABASE_CLI status -o env > status.env 2>/dev/null
+          cut -d= -f1 status.env
+          ler() { grep "^$1=" status.env | cut -d= -f2- | tr -d '"'; }
+          {
+            echo "SUPABASE_URL=http://127.0.0.1:54321"
+            echo "SUPABASE_S3_REGION=$(ler S3_PROTOCOL_REGION)"
+            echo "SUPABASE_S3_KEY=$(ler S3_PROTOCOL_ACCESS_KEY_ID)"
+            echo "SUPABASE_S3_SECRET=$(ler S3_PROTOCOL_ACCESS_KEY_SECRET)"
+            echo "SUPABASE_BUCKET_PUBLICO=playck-publico"
+            echo "SUPABASE_BUCKET_PRIVADO=playck-privado"
+          } >> "$GITHUB_ENV"
+          wait $RAIZ && wait $WORKER
       - name: Compila e empacota, com o Prisma sem motor nativo
         run: |
           pnpm build && test -s dist/worker/tarefas.js
@@ -336,6 +354,8 @@ jobs:
           pnpm exec prisma generate
       - name: Banco
         run: pnpm exec prisma migrate deploy && pnpm exec ts-node prisma/seed.ts
+      - name: Arquivos no Supabase Storage
+        run: pnpm run test:bucket:supabase
       - name: Sobe duas máquinas
         working-directory: worker
         run: |

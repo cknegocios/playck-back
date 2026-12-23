@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import {
+  carregarConfigDoFornecedor,
   carregarStorageConfig,
   ConfiguracaoDeStorageInvalida,
   VARIAVEIS_DE_STORAGE,
@@ -120,5 +121,46 @@ describe('carregarStorageConfig', () => {
       configCom({ SPACES_ENDPOINT: 'https://nyc3.digitaloceanspaces.com/' }),
     );
     expect(config.endpoint).toBe('https://nyc3.digitaloceanspaces.com');
+  });
+});
+
+describe('SPEC-091/E — escolha do fornecedor', () => {
+  const SUPABASE: Record<string, string> = {
+    STORAGE_PROVEDOR: 'supabase',
+    SUPABASE_URL: 'https://projeto.supabase.co/',
+    SUPABASE_S3_REGION: 'sa-east-1',
+    SUPABASE_BUCKET_PUBLICO: 'playck-publico',
+    SUPABASE_BUCKET_PRIVADO: 'playck-privado',
+    SUPABASE_S3_KEY: 'chave',
+    SUPABASE_S3_SECRET: 'segredo',
+  };
+  const com = (troca: Record<string, string> = {}) => {
+    const valores: Record<string, string> = { ...SUPABASE, ...troca };
+    return carregarConfigDoFornecedor({
+      get: (nome: string) => valores[nome],
+    } as unknown as ConfigService);
+  };
+
+  it('sem a variável, é o Spaces', () => {
+    expect(carregarConfigDoFornecedor(configCom({}))).toEqual(
+      carregarStorageConfig(configCom({})),
+    );
+  });
+
+  it('supabase, com a URL sem barra', () => {
+    expect(com()).toMatchObject({
+      url: 'https://projeto.supabase.co',
+      bucketPublico: 'playck-publico',
+    });
+  });
+
+  it.each([
+    [{ STORAGE_PROVEDOR: 'outro' }, /spaces ou supabase/],
+    [{ SUPABASE_URL: 'http://projeto.supabase.co' }, /https/],
+    [{ SUPABASE_URL: 'https://projeto.supabase.co/x' }, /caminho/],
+    [{ SUPABASE_BUCKET_PRIVADO: 'playck-publico' }, /diferentes/],
+    [{ SUPABASE_S3_SECRET: '' }, /SUPABASE_S3_SECRET ausente/],
+  ])('recusa %j', (troca, motivo) => {
+    expect(() => com(troca as Record<string, string>)).toThrow(motivo);
   });
 });

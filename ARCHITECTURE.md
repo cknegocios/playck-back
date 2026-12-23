@@ -944,7 +944,7 @@ src/
                    **Desligado em Node**: só vale se a entrada do processo o
                    registrar (`registrarConector`); só `worker/entrada.js` o faz
   worker/          SPEC-091: as tarefas por cron e a porta de entrada (segredo
-                   e IP). Só `worker/entrada.js` usa
+                   e IP). Registros em JSON de uma linha
 ```
 
 **`worker/`, na raiz do repositório** (fora de `src/`), é o Back em Cloudflare

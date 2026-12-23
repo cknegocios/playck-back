@@ -1,5 +1,5 @@
 import { ValidationPipe, type ValidationPipeOptions } from '@nestjs/common';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, LoggerService } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { opcoesDeCors } from './cors';
@@ -100,7 +100,7 @@ export function configurarApp(app: INestApplication): INestApplication {
 export async function criarAppDeProducao(
   // SPEC-091: em Workers, `abortOnError: false`. O padrão do Nest é encerrar o
   // processo quando a montagem falha, e lá não há processo a encerrar.
-  opcoes: { abortOnError?: boolean } = {},
+  opcoes: { abortOnError?: boolean; logger?: LoggerService } = {},
 ): Promise<INestApplication> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { NestFactory } = require('@nestjs/core') as {
