@@ -474,7 +474,10 @@ export class CompaniesService {
         data: {
           nome: dto.nome,
           // O nosso próprio endereço não é logo externa: fica como está.
-          logoUrl: soLogoExterna(dto.logoUrl) ?? undefined,
+          // `null` explícito continua limpando a coluna.
+          logoUrl: dto.logoUrl
+            ? (soLogoExterna(dto.logoUrl) ?? undefined)
+            : dto.logoUrl,
           // `dto.esportes` não aparece aqui: desde a TASK-004 ele não tem
           // coluna para ir. Quem o consome é `sincronizarCatalogo`, acima.
         },

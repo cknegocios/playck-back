@@ -408,6 +408,26 @@ describe('CompaniesService', () => {
       expect(tx.esporteDeQuadra.create).not.toHaveBeenCalled();
       expect(result.logoUrl).toBe('https://x.com/logo.png');
     });
+
+    it.each([
+      ['null limpa a coluna', null, null],
+      [
+        'o nosso próprio endereço não é gravado',
+        'https://cdn.x/empresas/00000000-0000-4000-8000-000000000000/logo/00000000-0000-4000-8000-000000000000/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp',
+        undefined,
+      ],
+    ])('SPEC-091/E: logoUrl — %s', async (_, enviado, gravado) => {
+      const empresa = { id: 'e1', nome: 'X', logoUrl: null, ...SEM_CATALOGO };
+      (prisma.empresa.findUnique as jest.Mock).mockResolvedValueOnce(empresa);
+      tx.empresa.update.mockResolvedValue(empresa);
+
+      await service.update('e1', { logoUrl: enviado as unknown as string });
+
+      const [[{ data }]] = tx.empresa.update.mock.calls as [
+        [{ data: { logoUrl?: string | null } }],
+      ];
+      expect(data.logoUrl).toBe(gravado);
+    });
   });
 
   /**

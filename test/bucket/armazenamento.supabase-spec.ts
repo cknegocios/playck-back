@@ -88,7 +88,8 @@ describe('SPEC-091/E — Supabase Storage', () => {
     const curta = await provider.urlAssinada(chave('perfil'), 3);
     expect((await fetch(curta)).status).toBe(200);
     const outra = curta.replace('/perfil/', '/professor/');
-    expect((await fetch(outra)).status).toBeGreaterThanOrEqual(400);
+    // 403 é assinatura recusada; 404 seria só arquivo que não existe.
+    expect((await fetch(outra)).status).toBe(403);
     await new Promise((r) => setTimeout(r, 5_000));
     expect((await fetch(curta)).status).toBeGreaterThanOrEqual(400);
   });
@@ -150,5 +151,8 @@ describe('SPEC-091/E — Supabase Storage', () => {
         visibilidade: 'publico',
       }),
     ).rejects.toThrow(/HTTP 4/);
+    await expect(semBucket.apagar(chave('quadra'))).rejects.toThrow(
+      /NoSuchBucket/,
+    );
   });
 });

@@ -71,12 +71,9 @@ export class SupabaseStorageProvider implements StorageProvider {
     const resposta = await this.pedir('apagar', key, endereco, {
       method: 'DELETE',
     });
-    // Apagar o que já não existe é trabalho feito, não erro.
-    if (resposta.status === 404) {
-      await resposta.body?.cancel();
-      return;
-    }
-    await this.exigirSucesso('apagar', key, resposta);
+    // Apagar o que já não existe é trabalho feito, não erro. Mas só o objeto:
+    // `NoSuchBucket` também é 404, e aceitá-lo limparia a fila sem apagar nada.
+    await this.exigirSucesso('apagar', key, resposta, true, 'NoSuchKey');
   }
 
   async metadados(key: string): Promise<MetadadosDoObjeto | null> {
@@ -217,6 +214,7 @@ export class SupabaseStorageProvider implements StorageProvider {
     key: string,
     resposta: Response,
     descartar = true,
+    codigoAceito?: string,
   ): Promise<void> {
     if (resposta.ok) {
       if (descartar) {
@@ -227,6 +225,9 @@ export class SupabaseStorageProvider implements StorageProvider {
     // Só o código do erro: o corpo inteiro repete o endereço do pedido.
     const corpo = await resposta.text().catch(() => '');
     const codigo = /<Code>([^<]{1,80})</.exec(corpo)?.[1] ?? 'sem código';
+    if (codigo === codigoAceito) {
+      return;
+    }
     throw new FalhaDeStorage(
       operacao,
       key,
