@@ -2,7 +2,10 @@
 // 128 MB da Cloudflare: só dá a ordem de grandeza.
 import http from 'node:http';
 const base = 'http://127.0.0.1:8787';
-http.createServer((q, r) => { q.resume(); q.on('end', () => { r.setHeader('ETag', '"x"'); r.end(); }); }).listen(9100).unref();
+http.createServer((q, r) => { q.resume(); q.on('end', () => { 
+  if (q.method === 'HEAD') r.statusCode = 404;
+  r.setHeader('ETag', '"x"'); r.setHeader('Content-Type', 'application/xml');
+  r.end(q.method === 'GET' ? '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>k</Key><Size>3</Size></Contents></ListBucketResult>' : undefined); }); }).listen(9100).unref();
 let falhas = 0;
 async function medir(nome, caminho, vale = (r) => r.ok) {
   const t = performance.now();
@@ -13,7 +16,7 @@ async function medir(nome, caminho, vale = (r) => r.ok) {
 async function heap(rotulo) {
   try {
     const alvos = await (await fetch('http://127.0.0.1:9229/json')).json();
-    const ws = new WebSocket(alvos[0].webSocketDebuggerUrl);
+    const ws = new WebSocket(alvos[0].webSocketDebuggerUrl, { headers: { Origin: 'http://localhost' } });
     await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
     const pedir = (id, method) => new Promise((ok) => {
       const f = (m) => { const d = JSON.parse(m.data); if (d.id === id) { ws.removeEventListener('message', f); ok(d.result); } };
@@ -37,5 +40,10 @@ await medir('rota protegida sem token', '/api/v1/courts', (r) => r.status === 40
 await medir('bcrypt custo 12 (hash + compare)', '/__spike/bcrypt', (r, c) => c.includes('"ok":true'));
 await medir('web-push cifra e VAPID', '/__spike/push', (r, c) => c.includes('"ok":true'));
 await medir('S3 gravar e assinar', '/__spike/s3', (r, c) => c.includes('"ok":true'));
+{
+  const r = await Promise.all(Array.from({ length: 8 }, () => fetch('http://127.0.0.1:8788/api/v1').then((x) => x.status, String)));
+  const ok = r.every((s) => s < 500); if (!ok) falhas++;
+  console.log(`${ok ? 'OK    ' : 'FALHOU'} 8 acessos juntos com o back ainda desligado: ${r.join(',')}`);
+}
 await heap('depois das sondas');
 process.exit(falhas ? 1 : 0);

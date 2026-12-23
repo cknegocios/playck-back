@@ -3,7 +3,7 @@ import { handleAsNodeRequest } from 'cloudflare:node';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import webpush from 'web-push';
-import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import shim from './prisma-shim.cjs';
 import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
@@ -41,6 +41,9 @@ async function sondas(caminho, env) {
     const alvo = { Bucket: 'privado', Key: 'empresas/x/foto.webp' };
     const put = await s3.send(new PutObjectCommand({ ...alvo, Body: Buffer.from('abc'), ContentLength: 3 }));
     const url = await getSignedUrl(s3, new GetObjectCommand(alvo), { expiresIn: 60 });
+    const lista = await s3.send(new ListObjectsV2Command({ Bucket: 'privado' }));
+    const ausente = await s3.send(new HeadObjectCommand({ Bucket: 'privado', Key: 'nao-existe' })).then(() => 200, (e) => e.$metadata?.httpStatusCode ?? String(e));
+    if (lista.Contents?.[0]?.Size !== 3 || ausente !== 404) return { ok: false, lista: lista.Contents, ausente };
     return { ok: put.$metadata.httpStatusCode === 200 && url.includes('X-Amz-Signature='), put: put.$metadata.httpStatusCode };
   }
   return null;
@@ -59,7 +62,12 @@ export default {
     });
     return contexto.run({ prisma }, async () => {
       try {
-        await (pronto ??= iniciar());
+        if (!pronto) {
+          pronto = iniciar();
+          pronto.catch(() => (pronto = undefined));
+          ctx.waitUntil(pronto); // quem chegou primeiro pode desistir no meio
+        }
+        await pronto;
         const r = await handleAsNodeRequest(PORTA, request);
         const corpo = [101, 204, 304].includes(r.status) ? null : await r.arrayBuffer();
         return new Response(corpo, r);
