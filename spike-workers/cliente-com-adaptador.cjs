@@ -40,8 +40,11 @@ function criarCliente(real, fabrica, opcoes = {}) {
       },
     },
   });
-  return new Proxy(estendido, {
-    get(alvo, nome) {
+  // Alvo vazio: o cliente estendido congela `$on`, e Proxy sobre ele não pode trocá-lo.
+  const alvo = estendido;
+  return new Proxy({}, {
+    has: (_, nome) => nome in alvo,
+    get(_, nome) {
       if (nome === '$on') return base.$on.bind(base);
       const v = Reflect.get(alvo, nome);
       if (nome === '$transaction') {

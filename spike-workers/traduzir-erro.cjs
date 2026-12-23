@@ -12,12 +12,16 @@ module.exports = function criarTradutor(Prisma) {
   return function traduzir(erro, cru) {
     const causa = causaDe(erro);
     if (!causa) return erro;
+    if (erro.meta?.driverAdapterError) {
+      const { driverAdapterError, ...meta } = erro.meta;
+      erro.meta = meta;
+    }
     const sqlstate = causa.originalCode ?? causa.code;
     let mensagem = causa.originalMessage ?? causa.message;
     if (cru && sqlstate) {
       // A engine nativa põe o DETAIL no lugar da mensagem em violação de unicidade.
       const campos = causa.constraint?.fields;
-      if (sqlstate === '23505' && campos) mensagem = `Key (${campos.join(', ')}) already exists.`;
+      if (sqlstate === '23505' && campos) mensagem = `Key (${campos.join(', ')})=(valor omitido) already exists.`;
       return new Prisma.PrismaClientKnownRequestError(
         `Raw query failed. Code: \`${sqlstate}\`. Message: \`${mensagem}\``,
         { code: 'P2010', clientVersion: versao, meta: { code: sqlstate, message: `ERROR: ${mensagem}` } },

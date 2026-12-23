@@ -115,5 +115,13 @@ jobs:
             delete c.globalSetup;c.moduleNameMapper={'^@prisma/client\$':'<rootDir>/../spike-workers/prisma-shim-jest.cjs'};
             c.transform={'^.+\\\\.(t|j)s\$':['ts-jest',{diagnostics:false}]};
             fs.writeFileSync('test/jest-banco.json',JSON.stringify(c,null,2));console.log(c.moduleNameMapper,Object.keys(c.transform))"
+      - name: Tipo name do catalogo e prazo da transacao
+        if: matrix.conector == 'adaptador'
+        run: |
+          node -e "
+            const fs=require('fs');const d='spike-workers/node_modules/@prisma/adapter-pg/dist/';let n=0;
+            for(const f of ['index.js','index.mjs']){const a=fs.readFileSync(d+f,'utf8');const b=a.replace(/case ScalarColumnType\.TEXT:/,'case 19: case ScalarColumnType.TEXT:');if(a!==b)n++;fs.writeFileSync(d+f,b);}
+            if(n!==2){console.error('remendo nao pegou',n);process.exit(1)}"
+          node spike-workers/prazo.cjs
       - name: Suite de banco
         run: pnpm exec jest --config ./test/jest-banco.json --runInBand --shard=${{ matrix.parte }}/3
