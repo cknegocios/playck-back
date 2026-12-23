@@ -21,9 +21,12 @@ export function devolverSeRecusar(transacao: Transaction): Transaction {
     devolvida = true;
     await devolver();
   };
-  transacao.commit = umaVez(transacao.commit.bind(transacao));
-  transacao.rollback = umaVez(transacao.rollback.bind(transacao));
-  const executar = transacao.executeRaw.bind(transacao);
+  // `call`, e não `bind`: sem `strictBindCallApply`, o `bind` devolve `any`.
+  const { commit, rollback, executeRaw } = transacao;
+  const executar: Transaction['executeRaw'] = (instrucao) =>
+    executeRaw.call(transacao, instrucao) as Promise<number>;
+  transacao.commit = umaVez(() => commit.call(transacao) as Promise<void>);
+  transacao.rollback = umaVez(() => rollback.call(transacao) as Promise<void>);
   transacao.executeRaw = async (instrucao) => {
     try {
       return await executar(instrucao);
@@ -61,9 +64,11 @@ export function fabricaPg(
     adapterName: conector.adapterName,
     connect: async () => {
       const banco = await conector.connect();
-      const iniciar = banco.startTransaction.bind(banco);
+      const { startTransaction } = banco;
       banco.startTransaction = async (nivel) =>
-        devolverSeRecusar(await iniciar(nivel));
+        devolverSeRecusar(
+          await (startTransaction.call(banco, nivel) as Promise<Transaction>),
+        );
       return banco;
     },
   };
