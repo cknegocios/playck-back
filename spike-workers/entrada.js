@@ -18,6 +18,7 @@ async function iniciar() {
 
 // CAMINHOS (JSON em segredo) liga o Worker ao banco sem o Hyperdrive.
 function urlDoBanco(env, via = env.VIA) {
+  if (via && env[via]?.connectionString) return env[via].connectionString; // outro Hyperdrive
   if (via && via !== 'hyperdrive') return JSON.parse(env.CAMINHOS)[via];
   return env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
 }
