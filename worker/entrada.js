@@ -69,10 +69,16 @@ export default {
   async fetch(recebido, env, ctx) {
     const { pathname } = new URL(recebido.url);
     if (COM_CODIGO_NO_CAMINHO.test(pathname)) {
-      // Nada pode ser registrado aqui: a linha levaria o endereço junto.
-      return env.EU_MESMO.fetch(
-        pedidoOculto(recebido, env.SEGREDO_DAS_TAREFAS),
-      ).catch(falhaInterna);
+      // Nada pode ser registrado aqui, nem erro solto: a linha levaria o
+      // endereço junto.
+      try {
+        await recebido.body?.pipeTo(new WritableStream());
+        return await env.EU_MESMO.fetch(
+          pedidoOculto(recebido, env.SEGREDO_DAS_TAREFAS),
+        );
+      } catch {
+        return falhaInterna();
+      }
     }
     try {
       const tarefa = tarefaPedida(

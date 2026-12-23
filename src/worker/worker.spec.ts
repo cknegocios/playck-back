@@ -152,6 +152,7 @@ describe('SPEC-091 — o código do convite não fica nos registros', () => {
       'cf-connecting-ip': '203.0.113.7',
       'do-connecting-ip': '9.9.9.9',
       origin: 'https://app.exemplo',
+      'content-length': '1',
     },
   });
 
@@ -166,6 +167,8 @@ describe('SPEC-091 — o código do convite não fica nos registros', () => {
     expect(volta?.headers.get('do-connecting-ip')).toBe('203.0.113.7');
     expect(volta?.headers.get('origin')).toBe('https://app.exemplo');
     expect(volta?.headers.has(CABECALHO_DO_SEGREDO)).toBe(false);
+    // Vai sem corpo, e o tamanho declarado deixaria o Back esperando.
+    expect(volta?.headers.has('content-length')).toBe(false);
   });
 
   it.each([undefined, '', 'curto', 'x'.repeat(32)])(

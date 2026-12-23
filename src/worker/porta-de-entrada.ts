@@ -3,10 +3,12 @@ import { CABECALHO_DO_IP_DO_VISITANTE } from '../common/throttle/ip-do-visitante
 import { TAREFAS } from './tarefas';
 
 export const CAMINHO_DAS_TAREFAS = '/__interno/tarefas/';
-export const CABECALHO_DO_SEGREDO = 'x-segredo-das-tarefas';
+// `secret` e `token` no nome: é o que faz a Cloudflare ocultar o valor quando
+// alguém acompanha os pedidos ao vivo.
+export const CABECALHO_DO_SEGREDO = 'x-tarefas-secret';
 export const TAMANHO_MINIMO_DO_SEGREDO = 32;
 export const CAMINHO_OCULTO = '/__interno/oculto';
-export const CABECALHO_DO_ENDERECO = 'x-endereco-oculto';
+export const CABECALHO_DO_ENDERECO = 'x-endereco-token';
 
 /** As rotas com o código do convite ou da senha no caminho. */
 export const COM_CODIGO_NO_CAMINHO =
@@ -58,15 +60,18 @@ function segredoConfere(
  * nestas rotas ele leva um código que abre a conta de alguém. O Worker repassa o
  * pedido a si mesmo por um endereço neutro; o de verdade vai num cabeçalho, que
  * não é guardado. Quem recebeu primeiro não registra nada.
+ *
+ * Vai sem corpo: são rotas de leitura, e um GET com corpo aqui lançaria erro.
  */
 export function pedidoOculto(pedido: Request, segredo: string): Request {
   const headers = comIpDoVisitante(pedido.headers);
   headers.set(CABECALHO_DO_SEGREDO, segredo);
   headers.set(CABECALHO_DO_ENDERECO, pedido.url);
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
   return new Request(`https://interno.invalid${CAMINHO_OCULTO}`, {
     method: pedido.method,
     headers,
-    body: pedido.body,
     redirect: 'manual',
   });
 }
@@ -89,6 +94,5 @@ export function pedidoRevelado(
   return new Request(endereco, {
     method: pedido.method,
     headers,
-    body: pedido.body,
   });
 }

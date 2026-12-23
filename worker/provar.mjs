@@ -1,6 +1,7 @@
 // SPEC-091 — o que só o Worker inteiro prova. Roda no CI, contra dois `workerd`
 // (duas máquinas) e um Postgres descartável.
 import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { createRequire } from 'node:module';
 const { PrismaClient } = createRequire(import.meta.url)(
   '../node_modules/@prisma/client',
@@ -36,7 +37,7 @@ const inexistente = await status(`${A}/__interno/tarefas/nada`, {
 });
 const semSegredo = await status(`${A}/__interno/tarefas/envio-de-push`, {
   method: 'POST',
-  headers: { 'x-segredo-das-tarefas': 'x'.repeat(64) },
+  headers: { 'x-tarefas-secret': 'x'.repeat(64) },
 });
 conferir(
   'tarefa com segredo errado é igual a endereço que não existe',
@@ -58,7 +59,7 @@ await Promise.all(
   ].map(async (nome) => {
     const r = await status(`${A}/__interno/tarefas/${nome}`, {
       method: 'POST',
-      headers: { 'x-segredo-das-tarefas': SEGREDO },
+      headers: { 'x-tarefas-secret': SEGREDO },
     });
     conferir(`tarefa ${nome}`, r.status === 204, `status=${r.status}`);
   }),
@@ -116,10 +117,24 @@ conferir(
   !convites[0].corpo.includes('interno'),
   convites[0].corpo.slice(0, 120),
 );
+// Fora do padrão, mas existe: o `fetch` do Node não deixa, o `http` deixa.
+const comCorpo = await new Promise((ok, erro) => {
+  const p = request(
+    `${A}/api/v1/public/invites/codigo-que-nao-existe`,
+    { headers: { 'cf-connecting-ip': '203.0.113.22', 'content-length': 1 } },
+    (r) => ok(r.resume().statusCode),
+  );
+  p.on('error', erro).end('x');
+});
+conferir(
+  'convite pedido com corpo responde igual',
+  comCorpo === 404,
+  `status=${comCorpo}`,
+);
 const intruso = await status(`${A}/__interno/oculto`, {
   headers: {
-    'x-segredo-das-tarefas': 'x'.repeat(64),
-    'x-endereco-oculto': `${A}/api/v1`,
+    'x-tarefas-secret': 'x'.repeat(64),
+    'x-endereco-token': `${A}/api/v1`,
   },
 });
 conferir(
