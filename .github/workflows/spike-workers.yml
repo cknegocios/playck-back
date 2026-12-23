@@ -53,12 +53,12 @@ jobs:
       - name: Sondas
         working-directory: spike-workers
         run: node medir.mjs
-      - name: FIT-001 e FIT-002 reais contra o workerd
+      - name: FITs reais contra o workerd
         if: always()
         run: |
           curl -s -m 20 -o /dev/null -w '8788 aquecido %{http_code}\n' localhost:8788/api/v1
           cp spike-workers/app-real-remoto.ts.txt test/fit/app-real.ts
-          pnpm exec jest --config ./test/jest-fit.json --runInBand fit-001 fit-002
+          pnpm exec jest --config ./test/jest-fit.json --runInBand fit-001 fit-002 fit-025 fit-046 fit-047 fit-050-caixa spec-034 spec-054-reserva spec-072 spec-076 spec-078
         env:
           JWT_ACCESS_SECRET: fit-access-secret
           JWT_REFRESH_SECRET: fit-refresh-secret
@@ -69,3 +69,46 @@ jobs:
           node medir.mjs heap 'depois dos FITs' || true
           ps -eo rss,args --sort=-rss | grep '[w]orkerd' | head -4 | cut -c1-90
           grep -vE '^\[wrangler:info\]|^$' w1.log | tail -60 | cut -c1-400
+
+  banco:
+    name: banco ${{ matrix.conector }} ${{ matrix.parte }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        conector: [nativo, adaptador]
+        parte: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma migrate deploy
+      - name: Troca o conector do Prisma
+        if: matrix.conector == 'adaptador'
+        run: |
+          (cd spike-workers && npm install --no-audit --no-fund --omit=optional --ignore-scripts)
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          pnpm exec prisma generate
+          node -e "
+            const fs=require('fs');const c=JSON.parse(fs.readFileSync('test/jest-banco.json'));
+            c.moduleNameMapper={'^@prisma/client\$':'<rootDir>/../spike-workers/prisma-shim-jest.cjs'};
+            c.transform={'^.+\\\\.(t|j)s\$':['ts-jest',{diagnostics:false}]};
+            fs.writeFileSync('test/jest-banco.json',JSON.stringify(c,null,2));console.log(c.moduleNameMapper,Object.keys(c.transform))"
+      - name: Suite de banco
+        run: pnpm exec jest --config ./test/jest-banco.json --runInBand --shard=${{ matrix.parte }}/3

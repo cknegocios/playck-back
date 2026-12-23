@@ -19,4 +19,4 @@ class PrismaClient {
   }
 }
 
-module.exports = { ...real, PrismaClient, __PrismaReal: real.PrismaClient };
+module.exports = { ...real, PrismaClient, __real: real };

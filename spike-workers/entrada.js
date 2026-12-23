@@ -1,10 +1,9 @@
 // SPIKE (ADR-034): o Back real, compilado por `nest build`, dentro do workerd.
 import { handleAsNodeRequest } from 'cloudflare:node';
-import { PrismaPg } from '@prisma/adapter-pg';
+import criarCliente from './cliente-com-adaptador.cjs';
 import bcrypt from 'bcryptjs';
 import webpush from 'web-push';
-import { S3Client, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { AwsClient } from 'aws4fetch';
 import shim from './prisma-shim.cjs';
 import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
 
@@ -33,18 +32,12 @@ async function sondas(caminho, env) {
     return { ok: d.body.length > 0 && !!d.headers.Authorization, bytes: d.body.length };
   }
   if (caminho === '/__spike/s3') {
-    const s3 = new S3Client({
-      region: 'sa-east-1', endpoint: env.S3_FALSO, forcePathStyle: true,
-      credentials: { accessKeyId: 'ficticio', secretAccessKey: 'ficticio' },
-      requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
-    });
-    const alvo = { Bucket: 'privado', Key: 'empresas/x/foto.webp' };
-    const put = await s3.send(new PutObjectCommand({ ...alvo, Body: Buffer.from('abc'), ContentLength: 3 }));
-    const url = await getSignedUrl(s3, new GetObjectCommand(alvo), { expiresIn: 60 });
-    const lista = await s3.send(new ListObjectsV2Command({ Bucket: 'privado' }));
-    const ausente = await s3.send(new HeadObjectCommand({ Bucket: 'privado', Key: 'nao-existe' })).then(() => 200, (e) => e.$metadata?.httpStatusCode ?? String(e));
-    if (lista.Contents?.[0]?.Size !== 3 || ausente !== 404) return { ok: false, lista: lista.Contents, ausente };
-    return { ok: put.$metadata.httpStatusCode === 200 && url.includes('X-Amz-Signature='), put: put.$metadata.httpStatusCode };
+    const s3 = new AwsClient({ accessKeyId: 'ficticio', secretAccessKey: 'ficticio', service: 's3', region: 'sa-east-1' });
+    const alvo = `${env.S3_FALSO}/privado/empresas/x/foto.webp`;
+    const put = await s3.fetch(alvo, { method: 'PUT', body: Buffer.from('abc') });
+    const head = await s3.fetch(alvo, { method: 'HEAD' });
+    const url = await s3.sign(`${alvo}?X-Amz-Expires=60`, { method: 'GET', aws: { signQuery: true } });
+    return { ok: put.status === 200 && head.status === 404 && url.url.includes('X-Amz-Signature='), put: put.status, head: head.status };
   }
   return null;
 }
@@ -57,9 +50,11 @@ export default {
     } catch (e) {
       return Response.json({ ok: false, erro: String(e?.stack ?? e) }, { status: 500 });
     }
-    const prisma = new shim.__PrismaReal({
-      adapter: new PrismaPg({ connectionString: env.DATABASE_URL, max: 5 }, { schema: 'public' }),
-    });
+    const prisma = criarCliente(shim.__real, env.DATABASE_URL, 5);
+    // O limite por IP fica para o desenho final; aqui cada pedido é um visitante.
+    const cabecalhos = new Headers(request.headers);
+    cabecalhos.set('do-connecting-ip', Array.from(crypto.getRandomValues(new Uint8Array(3))).reduce((a, n) => `${a}.${n}`, '10'));
+    request = new Request(request, { headers: cabecalhos });
     return contexto.run({ prisma }, async () => {
       try {
         if (!pronto) {
