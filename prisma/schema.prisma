@@ -2151,3 +2151,17 @@ model ContaDaRedefinicao {
   @@id([pedidoId, usuarioId], map: "contas_da_redefinicao_pkey")
   @@map("contas_da_redefinicao")
 }
+
+/// SPEC-091/D8 — tentativas recentes por chave, para os limites com janela
+/// acima de 1 minuto. So o Worker escreve aqui; em Node a contagem segue em
+/// memoria. Linha vencida e lixo: quem conta apaga algumas por vez.
+model LimiteDeTentativa {
+  /// sha256 da rota com o IP ou o usuario, e nunca o valor em claro.
+  chave        String     @id
+  tentativas   DateTime[] @db.Timestamptz(6)
+  bloqueadoAte DateTime?  @map("bloqueado_ate") @db.Timestamptz(6)
+  expiraEm     DateTime   @map("expira_em") @db.Timestamptz(6)
+
+  @@index([expiraEm])
+  @@map("limites_de_tentativa")
+}
