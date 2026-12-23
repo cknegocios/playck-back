@@ -180,12 +180,16 @@ jobs:
           F=test/banco/spec-082-prazo-total.db-spec.ts
           sed -i 's/CASO_B_MS = 9_500/CASO_B_MS = 11_000/; s/8_000 + volta + 50/8_000 + 3 * volta/' $F
           test "$(git diff --numstat $F | cut -f1)" = 2
-          echo "NODE_OPTIONS=--require=$PWD/spike-workers/gancho.cjs" >> "$GITHUB_ENV"
       - name: Seed e CHECK com os dois conectores
         if: matrix.parte == 1
         run: |
           node spike-workers/apuro.cjs ${{ matrix.conector }}
           SEED_ADMIN_SENHA=senha-ficticia-do-ci SEED_SUPER_ADMIN_SENHA=senha-ficticia-do-ci node node_modules/ts-node/dist/bin.js prisma/seed.ts 2>&1 | tail -40; echo "SEED_EXIT=${PIPESTATUS[0]}"
+          if ${{ contains(github.event.head_commit.message, '[so apuro]') }}; then pnpm exec jest --config ./test/jest-banco.json --runInBand spec-086-seed spec-082-leitor spec-057-presenca; fi
+        env:
+          NODE_OPTIONS: ${{ matrix.conector == 'adaptador' && format('--require={0}/spike-workers/gancho.cjs', github.workspace) || '' }}
       - name: Suite de banco
         if: ${{ !contains(github.event.head_commit.message, '[so apuro]') }}
         run: pnpm exec jest --config ./test/jest-banco.json --runInBand --shard=${{ matrix.parte }}/3
+        env:
+          NODE_OPTIONS: ${{ matrix.conector == 'adaptador' && format('--require={0}/spike-workers/gancho.cjs', github.workspace) || '' }}
