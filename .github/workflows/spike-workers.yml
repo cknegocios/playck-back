@@ -47,6 +47,7 @@ jobs:
       - name: Sobe dois workerd
         working-directory: spike-workers
         run: |
+          node vapid-ficticio.cjs
           npx wrangler dev -c wrangler.run.jsonc --port 8787 --inspector-port 9229 --persist-to .wrangler/a > w1.log 2>&1 &
           npx wrangler dev -c wrangler.run.jsonc --port 8788 --inspector-port 9230 --persist-to .wrangler/b > w2.log 2>&1 &
           for p in 8787 8788; do for i in $(seq 40); do curl -s -m 3 -o /dev/null localhost:$p/__spike/push && break; sleep 1; done; done
@@ -58,6 +59,7 @@ jobs:
         run: |
           curl -s -m 20 -o /dev/null -w '8788 aquecido %{http_code}\n' localhost:8788/api/v1
           cp spike-workers/app-real-remoto.ts.txt test/fit/app-real.ts
+          node spike-workers/vapid-ficticio.cjs teste
           pnpm exec jest --config ./test/jest-fit.json --runInBand fit-001 fit-002 fit-025 fit-046 fit-047 fit-050-caixa spec-034 spec-054-reserva spec-072 spec-076 spec-078
         env:
           JWT_ACCESS_SECRET: fit-access-secret
@@ -66,7 +68,7 @@ jobs:
         if: always()
         working-directory: spike-workers
         run: |
-          node medir.mjs heap 'depois dos FITs' || true
+          node medir.mjs carga || true
           ps -eo rss,args --sort=-rss | grep '[w]orkerd' | head -4 | cut -c1-90
           grep -vE '^\[wrangler:info\]|^$' w1.log | tail -60 | cut -c1-400
 
@@ -99,6 +101,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prisma migrate deploy
+      # O globalSetup do Jest não passa pelo moduleNameMapper: roda antes, à parte.
+      - name: Papel de limpeza
+        run: pnpm exec ts-node -T -e "require('./test/banco/bootstrap-role-de-limpeza').default()"
       - name: Troca o conector do Prisma
         if: matrix.conector == 'adaptador'
         run: |
@@ -107,7 +112,7 @@ jobs:
           pnpm exec prisma generate
           node -e "
             const fs=require('fs');const c=JSON.parse(fs.readFileSync('test/jest-banco.json'));
-            c.moduleNameMapper={'^@prisma/client\$':'<rootDir>/../spike-workers/prisma-shim-jest.cjs'};
+            delete c.globalSetup;c.moduleNameMapper={'^@prisma/client\$':'<rootDir>/../spike-workers/prisma-shim-jest.cjs'};
             c.transform={'^.+\\\\.(t|j)s\$':['ts-jest',{diagnostics:false}]};
             fs.writeFileSync('test/jest-banco.json',JSON.stringify(c,null,2));console.log(c.moduleNameMapper,Object.keys(c.transform))"
       - name: Suite de banco

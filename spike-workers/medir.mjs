@@ -31,7 +31,22 @@ async function heap(rotulo) {
     ws.close();
   } catch (e) { console.log(`HEAP ${rotulo}: nao medido (${e.message ?? e})`); }
 }
-if (process.argv[2] === 'heap') { await heap(process.argv[3]); process.exit(0); }
+if (process.argv[2] === 'carga') {
+  await heap('depois dos FITs');
+  const estados = {};
+  for (const rodada of [1, 2, 3]) {
+    const t = performance.now(); let falta = 700;
+    await Promise.all(Array.from({ length: 10 }, async () => {
+      while (falta-- > 0) {
+        const r = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"ninguem@teste.local","senha":"senha-ficticia"}' });
+        await r.arrayBuffer(); estados[r.status] = (estados[r.status] ?? 0) + 1;
+      }
+    }));
+    await heap(`carga ${rodada} (700 pedidos com banco, ${Math.round(performance.now() - t)}ms)`);
+  }
+  console.log('HEAP estados', JSON.stringify(estados));
+  process.exit(0);
+}
 await medir('primeira requisicao (sobe o Nest)', '/api/v1', (r) => r.status < 500);
 await medir('segunda requisicao', '/api/v1', (r) => r.status < 500);
 await medir('rota protegida sem token', '/api/v1/courts', (r) => r.status === 401);

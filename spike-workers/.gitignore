@@ -2,3 +2,5 @@ node_modules
 out
 .wrangler
 package-lock.json
+.vapid.json
+.dev.vars
