@@ -156,10 +156,12 @@ export class ContagemDoWorker implements ThrottlerStorage {
         )
         RETURNING tentativas, bloqueado_ate
       )
+      -- A hora de novo: a da entrada é de antes de esperar a trava, e daria
+      -- uma espera maior que o bloqueio.
       SELECT cardinality(g.tentativas) AS total,
-        (extract(epoch FROM g.tentativas[1] + ${ms(ttl)} - r.agora) * 1000)::float8 AS expira,
-        coalesce(extract(epoch FROM g.bloqueado_ate - r.agora) * 1000, 0)::float8 AS bloqueio
-      FROM gravada g, relogio r
+        (extract(epoch FROM g.tentativas[1] + ${ms(ttl)} - clock_timestamp()) * 1000)::float8 AS expira,
+        coalesce(extract(epoch FROM g.bloqueado_ate - clock_timestamp()) * 1000, 0)::float8 AS bloqueio
+      FROM gravada g
     `;
     try {
       const [linha] =
