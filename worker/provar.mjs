@@ -142,15 +142,17 @@ const eu = JSON.parse(
   (await status(`${A}/api/v1/me/company`, { headers: autorizacao })).corpo,
 );
 const imagem = readFileSync('../test/fixtures/webp/valido-vp8-lossy.webp');
-const enviar = (rota, bytes) => {
+const comArquivo = (bytes) => {
   const corpo = new FormData();
   corpo.append('arquivo', new Blob([bytes], { type: 'image/webp' }), 'a.webp');
-  return status(`${A}/api/v1${rota}`, {
+  return corpo;
+};
+const enviar = (rota, bytes) =>
+  status(`${A}/api/v1${rota}`, {
     method: 'PUT',
     headers: autorizacao,
-    body: corpo,
+    body: comArquivo(bytes),
   });
-};
 const logo = await enviar(`/companies/${eu.id}/logo`, imagem);
 const urlDaLogo = logo.status === 200 ? JSON.parse(logo.corpo).logoUrl : '';
 const aberta = urlDaLogo ? await fetch(urlDaLogo) : undefined;
@@ -161,7 +163,7 @@ conferir(
   `envio=${logo.status} leitura=${aberta?.status}`,
 );
 const foto = await enviar('/me/foto', imagem);
-const urlDaFoto = foto.status === 200 ? JSON.parse(foto.corpo).fotoUrl : '';
+const urlDaFoto = foto.status === 200 ? JSON.parse(foto.corpo).url : '';
 const semAssinatura = urlDaFoto && urlDaFoto.split('?')[0];
 const [comAss, semAss] = urlDaFoto
   ? await Promise.all([fetch(urlDaFoto), fetch(semAssinatura)])
@@ -171,12 +173,17 @@ conferir(
   comAss?.status === 200 && semAss.status >= 400,
   `envio=${foto.status} com=${comAss?.status} sem=${semAss?.status}`,
 );
-const grande = await enviar('/me/foto', Buffer.alloc(3 * 1024 * 1024));
-conferir(
-  'arquivo acima de 2 MB é 413',
-  grande.status === 413,
-  `status=${grande.status}`,
+// A recusa sai pelo tamanho declarado, antes de o corpo ser lido, e o simulador
+// fecha a conexão em seguida: aqui só o status interessa.
+const grande = await fetch(`${A}/api/v1/me/foto`, {
+  method: 'PUT',
+  headers: autorizacao,
+  body: comArquivo(Buffer.alloc(3 * 1024 * 1024)),
+}).then(
+  (r) => r.status,
+  (e) => e.cause?.code ?? e.name,
 );
+conferir('arquivo acima de 2 MB é 413', grande === 413, `status=${grande}`);
 
 // --- Configuração de produção incompleta --------------------------------------
 const recusas = [];

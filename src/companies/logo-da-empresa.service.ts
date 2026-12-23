@@ -52,8 +52,8 @@ export const MOTIVO_REMOCAO_LOGO = 'logo_removida';
  * a tela apontando para arquivo apagado, e trocar de fornecedor, para o antigo.
  * Reconhece pela gramática da chave, em qualquer servidor.
  */
-export function soLogoExterna(url: string | null): string | null {
-  if (url === null) {
+export function soLogoExterna(url: string | null | undefined): string | null {
+  if (url === null || url === undefined) {
     return null;
   }
   const chave = url.split(/[?#]/)[0].split('/').slice(-5).join('/');
