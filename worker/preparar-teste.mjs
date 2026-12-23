@@ -10,14 +10,17 @@ const base = JSON.parse(
   readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''),
 );
 delete base.alias;
+const pronta = {
+  ...base,
+  main: 'out/entrada.js',
+  no_bundle: true,
+  find_additional_modules: true,
+};
+// Como vai ao ar, mas sem as variáveis de e-mail: a subida tem de ser recusada.
+writeFileSync('wrangler.producao.json', JSON.stringify(pronta));
 writeFileSync(
   'wrangler.teste.json',
-  JSON.stringify({
-    ...base,
-    main: 'out/entrada.js',
-    no_bundle: true,
-    find_additional_modules: true,
-  }),
+  JSON.stringify({ ...pronta, vars: { ...base.vars, NODE_ENV: 'test' } }),
 );
 const vapid = generateVAPIDKeys();
 const valores = {

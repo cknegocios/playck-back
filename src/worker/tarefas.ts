@@ -91,8 +91,9 @@ export function tarefasDoMinuto(
   return Object.entries(TAREFAS)
     .filter(([, t]) => minuto % (t.intervaloMs / MINUTO_MS) === 0)
     .filter(([, t]) => {
-      const valor = env[t.interruptor];
-      return valor !== '0' && valor !== 0;
+      // A mesma regra dos agendadores: só número positivo mantém ligada.
+      const valor = Number(env[t.interruptor] ?? t.intervaloMs);
+      return Number.isFinite(valor) && valor > 0;
     })
     .map(([nome, { passadas }]) => ({ nome, passadas }));
 }

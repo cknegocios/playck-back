@@ -342,6 +342,7 @@ jobs:
           node preparar-teste.mjs
           npx wrangler dev -c wrangler.teste.json --port 8787 --inspector-port 9229 --persist-to .wrangler/a > a.log 2>&1 &
           npx wrangler dev -c wrangler.teste.json --port 8788 --inspector-port 9230 --persist-to .wrangler/b > b.log 2>&1 &
+          npx wrangler dev -c wrangler.producao.json --port 8789 --inspector-port 9231 --persist-to .wrangler/c > c.log 2>&1 &
           for p in 8787 8788; do
             for i in $(seq 40); do curl -sf -m 5 -o /dev/null localhost:$p/api/v1 && break; sleep 1; done
             curl -sf -m 5 -o /dev/null localhost:$p/api/v1 || { tail -60 a.log b.log; exit 1; }
@@ -349,6 +350,8 @@ jobs:
       - name: Provas da entrada
         working-directory: worker
         run: node provar.mjs
+      - name: A recusa em produção foi pelo motivo certo
+        run: grep -m1 -o 'EMAIL_PROVEDOR' worker/c.log
       - name: FITs contra as duas máquinas
         if: always()
         run: pnpm run test:fit:worker

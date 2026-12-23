@@ -4,6 +4,8 @@
   "main": "entrada.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Lido em execução: sem isto o cookie sai sem Secure e a trava do e-mail some.
+  "vars": { "NODE_ENV": "production" },
   "workers_dev": false,
   "preview_urls": false,
   "placement": { "region": "aws:sa-east-1" },

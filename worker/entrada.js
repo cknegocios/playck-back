@@ -28,7 +28,7 @@ let subindo;
 function subir(ctx) {
   if (!subindo) {
     subindo = (async () => {
-      const app = await criarAppDeProducao();
+      const app = await criarAppDeProducao({ abortOnError: false });
       await app.listen(PORTA);
       return app;
     })();

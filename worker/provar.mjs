@@ -43,6 +43,9 @@ conferir(
     semSegredo.corpo.replace('envio-de-push', 'nada') === inexistente.corpo,
   `${semSegredo.status} ${semSegredo.corpo.slice(0, 90)}`,
 );
+// O 204 da presença prova só a rota, o segredo e a conferência da credencial: o
+// banco do CI usa superusuário, e com ele a tarefa se recusa a fechar chamadas.
+// O fechamento em si é provado pela suíte de banco com o mesmo conector.
 await Promise.all(
   [
     'envio-de-push',
@@ -117,6 +120,20 @@ conferir(
   'o cron chama as tarefas pelo próprio Worker',
   cron.status === 200 && !/exception/i.test(cron.corpo),
   `${cron.status} ${cron.corpo.slice(0, 120)}`,
+);
+
+// --- Configuração de produção incompleta --------------------------------------
+const recusas = [];
+for (let i = 0; i < 2; i++) {
+  const r = await status('http://127.0.0.1:8789/api/v1', {
+    signal: AbortSignal.timeout(30_000),
+  }).catch((e) => ({ status: e.name }));
+  recusas.push(r.status);
+}
+conferir(
+  'produção sem e-mail configurado recusa subir, e responde em vez de travar',
+  recusas.every((s) => s === 500),
+  JSON.stringify(recusas),
 );
 
 await db.$disconnect();

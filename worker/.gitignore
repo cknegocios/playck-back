@@ -5,3 +5,4 @@ out
 *.log
 .vapid.json
 wrangler.teste.json
+wrangler.producao.json

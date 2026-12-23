@@ -48,6 +48,13 @@ describe('SPEC-091/D9 — as tarefas do minuto', () => {
     expect(nomes(HORA, { PUSH_INTERVALO_MS: '15000' })).toHaveLength(6);
   });
 
+  it.each(['', '-1', '00', 'off'])(
+    'valor não positivo (%j) desliga, como nos agendadores',
+    (valor) => {
+      expect(nomes(HORA, { PUSH_INTERVALO_MS: valor })).toHaveLength(5);
+    },
+  );
+
   it('falha não lança: devolve false', async () => {
     const app = {
       get: () => ({ executarTick: () => Promise.reject(new Error('x')) }),
