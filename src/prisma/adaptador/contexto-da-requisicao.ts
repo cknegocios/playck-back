@@ -65,7 +65,9 @@ export function executarNaRequisicao<T>(
     fabrica,
     pendentes: new Set(),
   };
-  const resposta = contexto.run(requisicao, atender);
+  // O `await` é aqui dentro: a consulta do Prisma só começa quando alguém a
+  // espera, e do lado de fora ela não teria requisição.
+  const resposta = contexto.run(requisicao, async () => await atender());
   return { resposta, fim: encerrar(requisicao, resposta) };
 }
 
