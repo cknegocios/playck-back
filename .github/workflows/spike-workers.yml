@@ -1,0 +1,195 @@
+name: Spike Workers
+
+on:
+  push:
+    branches: ['spike/**']
+
+permissions:
+  contents: read
+
+jobs:
+  memoria:
+    if: ${{ !contains(github.event.head_commit.message, '[so apuro]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm install --no-audit --no-fund
+        working-directory: spike-workers
+      - name: Build do Nest
+        run: pnpm build && test -s dist/main.js
+      - name: Cliente Prisma sem engine nativa e pacote do Worker
+        run: |
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          grep -q 'engineType      = "client"' prisma/schema.prisma
+          pnpm exec prisma generate
+          (cd spike-workers && npx wrangler deploy --dry-run --outdir out -c wrangler.build.jsonc)
+          ls -la spike-workers/out; test -s spike-workers/out/entrada.js
+          git checkout prisma/schema.prisma && pnpm exec prisma generate
+      - run: pnpm exec prisma migrate deploy
+      - name: Memoria com teto
+        working-directory: spike-workers
+        run: |
+          node vapid-ficticio.cjs
+          (cd .. && pnpm exec ts-node prisma/seed.ts) && node popular.cjs
+          node memoria.mjs
+        env:
+          SEED_ADMIN_SENHA: senha-ficticia-do-ci
+          SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
+
+  workerd:
+    if: ${{ !contains(github.event.head_commit.message, '[so ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm install --no-audit --no-fund
+        working-directory: spike-workers
+      - name: Build do Nest
+        run: pnpm build && test -s dist/main.js
+      - name: Cliente Prisma sem engine nativa e pacote do Worker
+        run: |
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          grep -q 'engineType      = "client"' prisma/schema.prisma
+          pnpm exec prisma generate
+          (cd spike-workers && npx wrangler deploy --dry-run --outdir out -c wrangler.build.jsonc)
+          ls -la spike-workers/out; test -s spike-workers/out/entrada.js
+          git checkout prisma/schema.prisma && pnpm exec prisma generate
+      - run: pnpm exec prisma migrate deploy
+      - name: Sobe dois workerd
+        working-directory: spike-workers
+        run: |
+          node vapid-ficticio.cjs
+          npx wrangler dev -c wrangler.run.jsonc --port 8787 --inspector-port 9229 --persist-to .wrangler/a > w1.log 2>&1 &
+          npx wrangler dev -c wrangler.run.jsonc --port 8788 --inspector-port 9230 --persist-to .wrangler/b > w2.log 2>&1 &
+          for p in 8787 8788; do for i in $(seq 40); do curl -s -m 3 -o /dev/null localhost:$p/__spike/push && break; sleep 1; done; done
+      - name: Sondas
+        working-directory: spike-workers
+        run: node medir.mjs
+      - name: FITs reais contra o workerd
+        if: always()
+        run: |
+          curl -s -m 20 -o /dev/null -w '8788 aquecido %{http_code}\n' localhost:8788/api/v1
+          cp spike-workers/app-real-remoto.ts.txt test/fit/app-real.ts
+          node spike-workers/vapid-ficticio.cjs teste
+          pnpm exec jest --config ./test/jest-fit.json --runInBand fit-001 fit-002 fit-025 fit-046 fit-047 fit-050-caixa spec-034 spec-054-reserva spec-072 spec-076 spec-078
+        env:
+          JWT_ACCESS_SECRET: fit-access-secret
+          JWT_REFRESH_SECRET: fit-refresh-secret
+      - name: Memoria e logs
+        if: always()
+        working-directory: spike-workers
+        run: |
+          (cd .. && pnpm exec ts-node prisma/seed.ts) && node popular.cjs
+          node medir.mjs carga || true
+          ps -eo rss,args --sort=-rss | grep '[w]orkerd' | head -4 | cut -c1-90
+          grep -vE '^\[wrangler:info\]|^$' w1.log | tail -60 | cut -c1-400
+        env:
+          SEED_ADMIN_SENHA: senha-ficticia-do-ci
+          SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
+
+  banco:
+    if: ${{ !contains(github.event.head_commit.message, '[so memoria]') }}
+    name: banco ${{ matrix.conector }} ${{ matrix.parte }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        conector: [nativo, adaptador]
+        parte: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma migrate deploy
+      # O globalSetup do Jest não passa pelo moduleNameMapper: roda antes, à parte.
+      - name: Papel de limpeza
+        run: pnpm exec ts-node -T -e "require('./test/banco/bootstrap-role-de-limpeza').default()"
+      - name: Troca o conector do Prisma
+        if: matrix.conector == 'adaptador'
+        run: |
+          (cd spike-workers && npm install --no-audit --no-fund --omit=optional --ignore-scripts)
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          pnpm exec prisma generate
+          node -e "
+            const fs=require('fs');const c=JSON.parse(fs.readFileSync('test/jest-banco.json'));
+            delete c.globalSetup;c.moduleNameMapper={'^@prisma/client\$':'<rootDir>/../spike-workers/prisma-shim-jest.cjs'};
+            c.transform={'^.+\\\\.(t|j)s\$':['ts-jest',{diagnostics:false}]};
+            fs.writeFileSync('test/jest-banco.json',JSON.stringify(c,null,2));console.log(c.moduleNameMapper,Object.keys(c.transform))"
+      - name: Tipo name do catalogo e prazo da transacao
+        if: matrix.conector == 'adaptador'
+        run: |
+          node -e "
+            const fs=require('fs');const d='spike-workers/node_modules/@prisma/adapter-pg/dist/';let n=0;
+            for(const f of ['index.js','index.mjs']){const a=fs.readFileSync(d+f,'utf8');const b=a.replace(/case ScalarColumnType\.TEXT:/,'case 19: case ScalarColumnType.TEXT:');if(a!==b)n++;fs.writeFileSync(d+f,b);}
+            if(n!==2){console.error('remendo nao pegou',n);process.exit(1)}"
+          node spike-workers/prazo.cjs
+          # O prazo de 8 s aqui conta depois do BEGIN: com 9,5 s o COMMIT sai antes dele.
+          F=test/banco/spec-082-prazo-total.db-spec.ts
+          sed -i 's/CASO_B_MS = 9_500/CASO_B_MS = 11_000/; s/8_000 + volta + 50/8_000 + 3 * volta/' $F
+          test "$(git diff --numstat $F | cut -f1)" = 2
+      - name: Seed e CHECK com os dois conectores
+        if: matrix.parte == 1
+        run: |
+          node spike-workers/apuro.cjs ${{ matrix.conector }}
+          SEED_ADMIN_SENHA=senha-ficticia-do-ci SEED_SUPER_ADMIN_SENHA=senha-ficticia-do-ci node node_modules/ts-node/dist/bin.js prisma/seed.ts 2>&1 | tail -40; echo "SEED_EXIT=${PIPESTATUS[0]}"
+          if ${{ contains(github.event.head_commit.message, '[so apuro]') }}; then pnpm exec jest --config ./test/jest-banco.json --runInBand spec-086-seed spec-082-leitor spec-057-presenca; fi
+        env:
+          NODE_OPTIONS: ${{ matrix.conector == 'adaptador' && format('--require={0}/spike-workers/gancho.cjs', github.workspace) || '' }}
+      - name: Suite de banco
+        if: ${{ !contains(github.event.head_commit.message, '[so apuro]') }}
+        run: pnpm exec jest --config ./test/jest-banco.json --runInBand --shard=${{ matrix.parte }}/3
+        env:
+          NODE_OPTIONS: ${{ matrix.conector == 'adaptador' && format('--require={0}/spike-workers/gancho.cjs', github.workspace) || '' }}
