@@ -192,7 +192,6 @@ describe('SPEC-091 — o conector do Worker', () => {
     registrarConector(fabricaDaRequisicao());
     try {
       const servico = new PrismaService();
-      expect(servico).toBeInstanceOf(PrismaService);
       servico.onModuleInit();
       const marca = `spec091-servico-${Date.now()}`;
       const { resposta, fim } = executarNaRequisicao(
