@@ -8,6 +8,7 @@ import {
 import { registrarConector } from '../dist/prisma/adaptador/conector-registrado.js';
 import { executarNaRequisicao } from '../dist/prisma/adaptador/contexto-da-requisicao.js';
 import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
+import { TAMANHO_MAXIMO_BYTES } from '../dist/storage/upload-de-midia.js';
 import {
   CABECALHO_DO_SEGREDO,
   CAMINHO_DAS_TAREFAS,
@@ -66,9 +67,17 @@ export default {
         );
         return new Response(null, { status: deuCerto ? 204 : 500 });
       }
-      const pedido = new Request(request, {
-        headers: comIpDoVisitante(request.headers),
-      });
+      const headers = comIpDoVisitante(request.headers);
+      let pedido;
+      if (Number(headers.get('content-length')) > TAMANHO_MAXIMO_BYTES) {
+        // Nenhuma rota aceita isto, e o Back recusa pelo tamanho declarado, sem
+        // ler. Responder com o envio no meio derruba a conexão, e a pessoa vê
+        // erro de rede em vez do 413: lê e joga fora antes.
+        await request.body?.pipeTo(new WritableStream());
+        pedido = new Request(request.url, { method: request.method, headers });
+      } else {
+        pedido = new Request(request, { headers });
+      }
       return await comBanco(env, ctx, async () => {
         const r = await handleAsNodeRequest(PORTA, pedido);
         // Inteiro aqui dentro: depois da resposta a conexão fecha.

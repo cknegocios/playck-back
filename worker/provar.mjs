@@ -173,17 +173,14 @@ conferir(
   comAss?.status === 200 && semAss.status >= 400,
   `envio=${foto.status} com=${comAss?.status} sem=${semAss?.status}`,
 );
-// A recusa sai pelo tamanho declarado, antes de o corpo ser lido, e o simulador
-// fecha a conexão em seguida: aqui só o status interessa.
-const grande = await fetch(`${A}/api/v1/me/foto`, {
-  method: 'PUT',
-  headers: autorizacao,
-  body: comArquivo(Buffer.alloc(3 * 1024 * 1024)),
-}).then(
-  (r) => r.status,
-  (e) => e.cause?.code ?? e.name,
+const grande = await enviar('/me/foto', Buffer.alloc(3 * 1024 * 1024)).catch(
+  (e) => ({ status: e.cause?.code ?? e.name, corpo: '' }),
 );
-conferir('arquivo acima de 2 MB é 413', grande === 413, `status=${grande}`);
+conferir(
+  'arquivo acima de 2 MB é recusado com o motivo, sem derrubar a conexão',
+  grande.status === 413 && grande.corpo.includes('CORPO_GRANDE_DEMAIS'),
+  `status=${grande.status}`,
+);
 
 // --- Configuração de produção incompleta --------------------------------------
 const recusas = [];
