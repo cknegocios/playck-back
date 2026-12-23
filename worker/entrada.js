@@ -15,6 +15,7 @@ import {
   comIpDoVisitante,
   tarefaPedida,
 } from '../dist/worker/porta-de-entrada.js';
+import { RegistradorDoWorker } from '../dist/worker/registrador.js';
 import { executarTarefa, tarefasDoMinuto } from '../dist/worker/tarefas.js';
 
 const PORTA = 8080;
@@ -29,7 +30,10 @@ let subindo;
 function subir(ctx) {
   if (!subindo) {
     subindo = (async () => {
-      const app = await criarAppDeProducao({ abortOnError: false });
+      const app = await criarAppDeProducao({
+        abortOnError: false,
+        logger: new RegistradorDoWorker(),
+      });
       await app.listen(PORTA);
       return app;
     })();
