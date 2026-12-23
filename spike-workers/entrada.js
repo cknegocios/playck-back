@@ -6,14 +6,14 @@ import webpush from 'web-push';
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import shim from './prisma-shim.cjs';
-import configurarApp from '../dist/common/validation/configurar-app.js';
+import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
 
 const PORTA = 8080;
 const contexto = globalThis.__spikeContexto;
 let pronto;
 
 async function iniciar() {
-  const app = await configurarApp.criarAppDeProducao();
+  const app = await criarAppDeProducao();
   await app.listen(PORTA);
 }
 
