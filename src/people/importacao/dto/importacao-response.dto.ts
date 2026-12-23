@@ -94,7 +94,7 @@ export class LinhaValidaDto {
 /**
  * SPEC-038/REQ-001 — o relatorio da conferencia.
  *
- * **`erros` vazio e a unica condicao para importar** (D3): qualquer problema
+ * **`erros` vazio e a condicao para importar, junto do teto de 30 sem convite (SPEC-091)** (D3): qualquer problema
  * recusa o arquivo inteiro. Importar as boas e listar as ruins deixaria o
  * gestor sem saber quais das 300 entraram, e a segunda tentativa duplicaria o
  * que ja passou.

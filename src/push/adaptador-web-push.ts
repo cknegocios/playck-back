@@ -13,15 +13,14 @@ import type { ConfiguracaoVapid } from './vapid.config';
 export const TETO_DO_CORPO_CIFRADO = 3 * 1024;
 
 /**
- * D4a — `timeout` do `web-push` é **inatividade de socket**, não duração.
+ * SPEC-091 — duração **total** do envio, corpo da resposta incluído, e a
+ * requisição é cancelada no fim dela.
  *
- * Isto derrubou a v4 da SPEC-061: a versão anterior provava um teto de lote
- * por aritmética em cima deste número, e ele não mede o que ela supunha. Ele
- * resolve o socket parado, que é o caso comum, e a spec parou de fingir que
- * resolve o resto — `sendNotification` não aceita `signal`, e `Promise.race`
- * não cancela a requisição.
+ * Até aqui era o `timeout` do `web-push`, que mede inatividade de socket e não
+ * cancela (D4a). O envio passou a ser por `fetch` porque o `sendNotification`
+ * usa `https.request`, e porque só o `fetch` aceita `signal`.
  */
-export const TIMEOUT_DE_SOCKET_MS = 5_000;
+export const DURACAO_MAXIMA_DO_ENVIO_MS = 5_000;
 
 /**
  * SPEC-062/D1a — o adaptador de produção.
@@ -75,7 +74,7 @@ export class AdaptadorWebPush implements PortaDeEnvio {
     }
 
     try {
-      await webpush.sendNotification(
+      const pedido = webpush.generateRequestDetails(
         {
           endpoint: destino.endpoint,
           keys: { p256dh: destino.p256dh, auth: destino.auth },
@@ -84,7 +83,6 @@ export class AdaptadorWebPush implements PortaDeEnvio {
         {
           TTL: aviso.ttl,
           contentEncoding: 'aes128gcm',
-          timeout: TIMEOUT_DE_SOCKET_MS,
           vapidDetails: {
             subject: this.vapid.subject,
             publicKey: this.vapid.publicKey,
@@ -92,7 +90,36 @@ export class AdaptadorWebPush implements PortaDeEnvio {
           },
         },
       );
-      return { tipo: 'aceito' };
+      const cabecalhos = new Headers(
+        Object.entries(pedido.headers).map(
+          ([nome, valor]): [string, string] => [nome, String(valor)],
+        ),
+      );
+      // Quem calcula o tamanho é o `fetch`.
+      cabecalhos.delete('Content-Length');
+
+      const resposta = await fetch(pedido.endpoint, {
+        method: pedido.method,
+        headers: cabecalhos,
+        body: new Uint8Array(pedido.body),
+        // Como o `https.request` de antes: redirecionamento não é seguido, e o
+        // aviso cifrado não vai parar em outro endereço.
+        redirect: 'manual',
+        signal: AbortSignal.timeout(DURACAO_MAXIMA_DO_ENVIO_MS),
+      });
+      if (resposta.ok) {
+        // Já foi aceito: falha ao descartar o corpo não pode virar reenvio.
+        await resposta.body?.cancel().catch(() => undefined);
+        return { tipo: 'aceito' };
+      }
+      throw new webpush.WebPushError(
+        'Received unexpected response code',
+        resposta.status,
+        Object.fromEntries(resposta.headers),
+        // Sem corpo legível, o status ainda decide (e o 404 não apaga).
+        await resposta.text().catch(() => ''),
+        destino.endpoint,
+      );
     } catch (causa) {
       return this.traduzir(causa, destino);
     }

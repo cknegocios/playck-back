@@ -113,7 +113,7 @@ export class ImportacaoController {
           type: 'string',
           example: '3,5,9',
           description:
-            'Números de linha da planilha (contando o cabeçalho), separados por vírgula, que recebem convite por e-mail em vez de senha temporária. Um número que não é linha válida do arquivo responde 400 CONVIDAR_LINHA_INVALIDA, e nada é escrito. Ignorado com conferir=true.',
+            'Números de linha da planilha (contando o cabeçalho), separados por vírgula, que recebem convite por e-mail em vez de senha temporária. Um número que não é linha válida do arquivo responde 400 CONVIDAR_LINHA_INVALIDA, e nada é escrito. No máximo 30 linhas podem ficar sem convite: acima disso, 400 ALUNOS_SEM_CONVITE_DEMAIS, e nada é escrito. Ignorado com conferir=true.',
         },
       },
     },
