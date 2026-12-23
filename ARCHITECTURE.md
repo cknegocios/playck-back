@@ -939,6 +939,10 @@ src/
                    infraestrutura das rotas de matrícula) e `lock/` (a chave
                    de advisory e, SPEC-082, o prazo de espera da matrícula)
   prisma/          PrismaService (@Global)
+                   `adaptador/` (SPEC-091): o conector `pg` para Workers —
+                   conexão por requisição, tradução de erro, segundo plano.
+                   **Desligado em Node**: só vale se a entrada do processo o
+                   registrar (`registrarConector`), e hoje nenhuma registra
 ```
 
 **Padrão interno de módulo:** `*.module.ts`, `*.controller.ts`,

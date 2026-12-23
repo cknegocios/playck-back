@@ -18,6 +18,7 @@ import {
   LimiteDeLogin,
   LimitePublico,
 } from '../common/throttle/contagem-por-ip';
+import { emSegundoPlano } from '../prisma/adaptador/contexto-da-requisicao';
 import {
   EsqueciSenhaDto,
   RedefinicaoPublicaResponseDto,
@@ -57,6 +58,9 @@ export class EsqueciSenhaController {
    * O `.catch` existe para a promessa solta não virar `unhandledRejection`, e
    * registra **só o evento**: nem o e-mail, nem o erro (cuja mensagem pode
    * carregar o SQL com o e-mail como parâmetro).
+   *
+   * SPEC-091 — `emSegundoPlano` não faz a resposta esperar: em Workers, só
+   * impede que a conexão feche antes de o trabalho acabar.
    */
   @Post('esqueci-senha')
   @HttpCode(HttpStatus.ACCEPTED)
@@ -65,9 +69,11 @@ export class EsqueciSenhaController {
   esqueciSenha(@Body() dto: EsqueciSenhaDto): void {
     // Sem `await` e sem `async`, de propósito (S1): o handler devolve antes de
     // o serviço tocar o banco.
-    void this.redefinicao.solicitar(dto.email).catch(() => {
-      this.logger.error({ evento: 'redefinicao_falhou' });
-    });
+    emSegundoPlano(
+      this.redefinicao.solicitar(dto.email).catch(() => {
+        this.logger.error({ evento: 'redefinicao_falhou' });
+      }),
+    );
   }
 }
 

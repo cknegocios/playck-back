@@ -225,6 +225,59 @@ jobs:
       - if: always()
         run: pnpm run test:banco
 
+  # SPEC-091 — o conector `pg` do Worker, sem motor nativo, passa pela suíte de
+  # banco inteira. Fora dela só `spec-086-ordem-da-trava`: ele lê `BEGIN` e
+  # `COMMIT` no evento `query`, que este conector não emite; roda no `build`.
+  banco-adaptador:
+    name: banco-adaptador (${{ matrix.parte }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      PRISMA_CLIENT_ENGINE_TYPE: client
+      SUITE_PELO_CONECTOR: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma migrate deploy
+      # O globalSetup do Jest não passa pelo moduleNameMapper: roda à parte.
+      - run: pnpm exec ts-node -T -r ./test/adaptador/processo-filho.cjs -e "require('./test/banco/bootstrap-role-de-limpeza').default()"
+      - run: pnpm exec prisma generate
+      - name: O conector sozinho
+        if: matrix.parte == 1
+        run: pnpm run test:adaptador
+      # O conector não lê o tipo `name` do catálogo do Postgres, que só os
+      # testes consultam sem converter; `src/` sempre converte.
+      - run: |
+          D=$(dirname "$(node -p "require.resolve('@prisma/adapter-pg')")")
+          sed -i 's/case ScalarColumnType\.TEXT:/case 19: &/' "$D/index.js"
+          grep -q 'case 19: case' "$D/index.js"
+      - run: pnpm run test:banco:adaptador --shard=${{ matrix.parte }}/3
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/test/adaptador/processo-filho.cjs
+
   # SPEC-043 — o gate de concorrência como CHECK DE PR, em toda PR, sem
   # detector de paths. Antes ele morava num passo condicional de um workflow
   # manual e ficou 26 dias sem rodar com cinco badges verdes

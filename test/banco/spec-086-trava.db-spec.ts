@@ -1576,7 +1576,8 @@ describe('SPEC-086/AC-020 — a segunda linha: conta gravada por fora depois da 
       const erro = await falhaDe(() =>
         db.usuario.create({
           data: {
-            email: emailNovo('chk-real'),
+            // Não pode começar com `chk-`: cairia também no CHECK de fixture.
+            email: emailNovo('papel-real'),
             senhaHash: 'h',
             nome: 'Sem empresa',
             role: 'aluno',

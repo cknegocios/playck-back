@@ -448,7 +448,10 @@ describe('SPEC-082/AC-015 — o prazo é da matrícula inteira, por aquisição'
  */
 describe('SPEC-082/AC-020 — o tempo-limite de 8 s é o que vale, e vira 503', () => {
   const CASO_A_MS = 6_500; // 1,5 s abaixo do limite
-  const CASO_B_MS = 9_500; // 1,5 s acima do limite
+  // SPEC-091 — no conector do Worker o prazo conta depois do `BEGIN`: com 9,5 s
+  // o `COMMIT` ainda sai a tempo. Lá o alvo é maior, e o `ROLLBACK` é uma volta.
+  const PELO_CONECTOR = process.env.SUITE_PELO_CONECTOR === '1';
+  const CASO_B_MS = PELO_CONECTOR ? 11_000 : 9_500; // acima do limite
 
   let proxy: ProxyDeLatencia | null = null;
   afterEach(async () => {
@@ -563,6 +566,8 @@ describe('SPEC-082/AC-020 — o tempo-limite de 8 s é o que vale, e vira 503', 
     // `P2028` só aparece quando a volta em curso termina, então a observada
     // fica entre 8,0 s e 8,0 s + uma volta calibrada + 50 ms de execução.
     expect(observada).toBeGreaterThanOrEqual(8_000);
-    expect(observada).toBeLessThanOrEqual(8_000 + volta + 50);
+    expect(observada).toBeLessThanOrEqual(
+      8_000 + volta * (PELO_CONECTOR ? 3 : 1) + 50,
+    );
   });
 });
