@@ -1,0 +1,15 @@
+{
+  "name": "playck-back-spike",
+  "main": "entrada.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "@prisma/client": "./prisma-shim.cjs",
+    "bcrypt": "bcryptjs",
+    "@nestjs/microservices": "./stubs/vazio.cjs",
+    "@nestjs/microservices/microservices-module": "./stubs/vazio.cjs",
+    "@nestjs/websockets/socket-module": "./stubs/vazio.cjs",
+    "@fastify/static": "./stubs/vazio.cjs",
+    "class-transformer/storage": "./stubs/vazio.cjs"
+  }
+}

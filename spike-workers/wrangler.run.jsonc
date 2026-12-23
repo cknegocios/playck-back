@@ -1,0 +1,27 @@
+{
+  "name": "playck-back-spike",
+  "main": "out/entrada.js",
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Só valores fictícios, iguais aos do ci.yml.
+  "vars": {
+    "DATABASE_URL": "postgresql://postgres:ci@127.0.0.1:5432/playck_ci?schema=public",
+    "JWT_ACCESS_SECRET": "fit-access-secret",
+    "JWT_REFRESH_SECRET": "fit-refresh-secret",
+    "SPACES_REGION": "nyc3",
+    "SPACES_ENDPOINT": "https://nyc3.digitaloceanspaces.com",
+    "SPACES_BUCKET": "playck-ci",
+    "SPACES_CDN_URL": "https://playck-ci.nyc3.cdn.digitaloceanspaces.com",
+    "SPACES_KEY": "ci-spaces-key",
+    "SPACES_SECRET": "ci-spaces-secret",
+    "S3_FALSO": "http://127.0.0.1:9100",
+    "PUSH_INTERVALO_MS": "0",
+    "FILA_DE_ESPERA_INTERVALO_MS": "0",
+    "PRE_RESERVA_INTERVALO_MS": "0",
+    "PRESENCA_AUTO_INTERVALO_MS": "0",
+    "AVISOS_PURGA_INTERVALO_MS": "0",
+    "STORAGE_WORKER_INTERVALO_MS": "0"
+  }
+}

@@ -1,0 +1,71 @@
+name: Spike Workers
+
+on:
+  push:
+    branches: ['spike/**']
+
+permissions:
+  contents: read
+
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm install --no-audit --no-fund
+        working-directory: spike-workers
+      - name: Build do Nest
+        run: pnpm build && test -s dist/main.js
+      - name: Cliente Prisma sem engine nativa e pacote do Worker
+        run: |
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          grep -q 'engineType      = "client"' prisma/schema.prisma
+          pnpm exec prisma generate
+          (cd spike-workers && npx wrangler deploy --dry-run --outdir out -c wrangler.build.jsonc)
+          ls -la spike-workers/out; test -s spike-workers/out/entrada.js
+          git checkout prisma/schema.prisma && pnpm exec prisma generate
+      - run: pnpm exec prisma migrate deploy
+      - name: Sobe dois workerd
+        working-directory: spike-workers
+        run: |
+          npx wrangler dev -c wrangler.run.jsonc --port 8787 --inspector-port 9229 --persist-to .wrangler/a > w1.log 2>&1 &
+          npx wrangler dev -c wrangler.run.jsonc --port 8788 --inspector-port 9230 --persist-to .wrangler/b > w2.log 2>&1 &
+          for p in 8787 8788; do for i in $(seq 40); do curl -s -m 3 -o /dev/null localhost:$p/__spike/push && break; sleep 1; done; done
+      - name: Sondas
+        working-directory: spike-workers
+        run: node medir.mjs
+      - name: FIT-001 e FIT-002 reais contra o workerd
+        if: always()
+        run: |
+          curl -s -m 20 -o /dev/null -w '8788 aquecido %{http_code}\n' localhost:8788/api/v1
+          cp spike-workers/app-real-remoto.ts.txt test/fit/app-real.ts
+          pnpm exec jest --config ./test/jest-fit.json --runInBand fit-001 fit-002
+        env:
+          JWT_ACCESS_SECRET: fit-access-secret
+          JWT_REFRESH_SECRET: fit-refresh-secret
+      - name: Memoria e logs
+        if: always()
+        working-directory: spike-workers
+        run: |
+          node medir.mjs heap 'depois dos FITs' || true
+          ps -eo rss,args --sort=-rss | grep '[w]orkerd' | head -4 | cut -c1-90
+          grep -vE '^\[wrangler:info\]|^$' w1.log | tail -60 | cut -c1-400

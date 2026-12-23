@@ -1,0 +1,14 @@
+// Substitui test/fit/app-real.ts SÓ no runner do spike: os FITs reais passam a
+// falar com o workerd. O supertest aceita URL no lugar do servidor.
+import type { INestApplication } from '@nestjs/common';
+import type { App } from 'supertest/types';
+
+let proxima = 0;
+export function garantirAmbienteDeFit(): void {}
+export function subirAppReal(): Promise<INestApplication<App>> {
+  const url = ['http://127.0.0.1:8787', 'http://127.0.0.1:8788'][proxima++ % 2];
+  return Promise.resolve({
+    getHttpServer: () => url,
+    close: () => Promise.resolve(),
+  } as unknown as INestApplication<App>);
+}
