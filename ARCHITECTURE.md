@@ -942,8 +942,16 @@ src/
                    `adaptador/` (SPEC-091): o conector `pg` para Workers —
                    conexão por requisição, tradução de erro, segundo plano.
                    **Desligado em Node**: só vale se a entrada do processo o
-                   registrar (`registrarConector`), e hoje nenhuma registra
+                   registrar (`registrarConector`); só `worker/entrada.js` o faz
+  worker/          SPEC-091: as tarefas por cron e a porta de entrada (segredo
+                   e IP). Só `worker/entrada.js` usa
 ```
+
+**`worker/`, na raiz do repositório** (fora de `src/`), é o Back em Cloudflare
+Workers: entrada, `wrangler.jsonc` e dependências próprias (`npm ci`, para não
+pesar no build de Node). Lá os seis agendadores não sobem: um cron de 1 minuto
+chama cada tarefa. **Ainda não publicado e sem arquivos** (o SDK da AWS é
+trocado por um stub que recusa). Gate: job `worker` do `ci.yml`.
 
 **Padrão interno de módulo:** `*.module.ts`, `*.controller.ts`,
 `*.service.ts`, `*.service.spec.ts`, `dto/`. Serviço que virou fonte de
