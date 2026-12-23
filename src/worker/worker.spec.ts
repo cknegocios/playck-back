@@ -1,0 +1,133 @@
+import type { INestApplication } from '@nestjs/common';
+import { fabricaDaRequisicao } from '../prisma/adaptador/conector-pg';
+import { registrarConector } from '../prisma/adaptador/conector-registrado';
+import { AgendadorDaFila } from '../fila-de-espera/agendador-da-fila.service';
+import { AgendadorDaPreReserva } from '../pre-reserva/agendador-da-pre-reserva.service';
+import { AgendadorDeFechamento } from '../presenca-automatica/agendador-de-fechamento.service';
+import { AgendadorDeEnvio } from '../push/agendador-de-envio.service';
+import { AgendadorDePurga } from '../push/agendador-de-purga.service';
+import { AgendadorDeExclusao } from '../storage/agendador-de-exclusao.service';
+import {
+  CABECALHO_DO_SEGREDO,
+  CAMINHO_DAS_TAREFAS,
+  comIpDoVisitante,
+  tarefaPedida,
+} from './porta-de-entrada';
+import { executarTarefa, TAREFAS, tarefasDoMinuto } from './tarefas';
+
+const HORA = Date.UTC(2026, 11, 23, 15, 0);
+const MINUTO = 60_000;
+const nomes = (instante: number, env = {}) =>
+  tarefasDoMinuto(instante, env).map((t) => t.nome);
+
+describe('SPEC-091/D9 — as tarefas do minuto', () => {
+  it('na hora cheia, as seis; no minuto comum, as três de cada minuto', () => {
+    expect(nomes(HORA).sort()).toEqual(Object.keys(TAREFAS).sort());
+    expect(nomes(HORA + MINUTO)).toEqual([
+      'envio-de-push',
+      'fila-de-espera',
+      'pre-reserva',
+    ]);
+    expect(nomes(HORA + 5 * MINUTO)).toContain('exclusao-de-arquivos');
+    expect(nomes(HORA + 5 * MINUTO)).not.toContain('purga-de-avisos');
+  });
+
+  it('o cron atrasado alguns segundos não pula a hora', () => {
+    expect(nomes(HORA + 40_000)).toHaveLength(6);
+  });
+
+  it('o push passa quatro vezes por minuto', () => {
+    expect(tarefasDoMinuto(HORA, {})[0]).toEqual({
+      nome: 'envio-de-push',
+      passadas: 4,
+    });
+  });
+
+  it('a variável em 0 desliga só a dela', () => {
+    expect(nomes(HORA, { PUSH_INTERVALO_MS: '0' })).toHaveLength(5);
+    expect(nomes(HORA, { PUSH_INTERVALO_MS: '15000' })).toHaveLength(6);
+  });
+
+  it('falha não lança: devolve false', async () => {
+    const app = {
+      get: () => ({ executarTick: () => Promise.reject(new Error('x')) }),
+    } as unknown as INestApplication;
+    expect(await executarTarefa(app, 'envio-de-push')).toBe(false);
+  });
+});
+
+describe('SPEC-091/D9 — quem pode pedir uma tarefa', () => {
+  const SEGREDO = 's'.repeat(32);
+  const com = (valor?: string) =>
+    new Headers(valor === undefined ? {} : { [CABECALHO_DO_SEGREDO]: valor });
+  const caminho = `${CAMINHO_DAS_TAREFAS}envio-de-push`;
+
+  it('com o segredo, abre', () => {
+    expect(tarefaPedida(caminho, com(SEGREDO), SEGREDO)).toBe('envio-de-push');
+  });
+
+  it.each([
+    ['sem cabeçalho', caminho, com(), SEGREDO],
+    ['segredo errado', caminho, com('x'.repeat(32)), SEGREDO],
+    ['segredo não configurado', caminho, com(''), undefined],
+    ['segredo curto', caminho, com('curto'), 'curto'],
+    ['tarefa que não existe', `${CAMINHO_DAS_TAREFAS}x`, com(SEGREDO), SEGREDO],
+    [
+      'nome herdado do Object',
+      `${CAMINHO_DAS_TAREFAS}constructor`,
+      com(SEGREDO),
+      SEGREDO,
+    ],
+    ['outro caminho', '/api/v1', com(SEGREDO), SEGREDO],
+  ])('%s: não abre', (_, rota, cabecalhos, segredo) => {
+    expect(tarefaPedida(rota, cabecalhos, segredo)).toBeNull();
+  });
+});
+
+describe('SPEC-091/D10 — o IP do visitante', () => {
+  it('o cabeçalho da DigitalOcean vindo do cliente é descartado', () => {
+    const forjado = new Headers({
+      'do-connecting-ip': '1.1.1.1',
+      'cf-connecting-ip': '2.2.2.2',
+    });
+    expect(comIpDoVisitante(forjado).get('do-connecting-ip')).toBe('2.2.2.2');
+    const semBorda = new Headers({ 'do-connecting-ip': '1.1.1.1' });
+    expect(comIpDoVisitante(semBorda).has('do-connecting-ip')).toBe(false);
+  });
+});
+
+describe('SPEC-091/D9 — em Workers, nenhum agendador arma temporizador', () => {
+  const classes = [
+    AgendadorDaFila,
+    AgendadorDaPreReserva,
+    AgendadorDeFechamento,
+    AgendadorDeEnvio,
+    AgendadorDePurga,
+    AgendadorDeExclusao,
+  ];
+  afterEach(() => {
+    registrarConector(undefined);
+    jest.restoreAllMocks();
+  });
+
+  it.each(classes.map((c) => [c.name, c] as const))('%s', (_, Classe) => {
+    const armar = jest
+      .spyOn(global, 'setInterval')
+      .mockReturnValue({ unref: () => undefined } as never);
+    jest.spyOn(global, 'setImmediate').mockReturnValue(undefined as never);
+    const criar = () =>
+      new (Classe as new (...a: unknown[]) => { onModuleInit(): void })(
+        {},
+        { get: () => undefined },
+      );
+
+    registrarConector(fabricaDaRequisicao());
+    criar().onModuleInit();
+    expect(armar).not.toHaveBeenCalled();
+
+    // O controle: em Node, arma.
+    registrarConector(undefined);
+    criar().onModuleInit();
+    expect(armar).toHaveBeenCalledTimes(1);
+  });
+});

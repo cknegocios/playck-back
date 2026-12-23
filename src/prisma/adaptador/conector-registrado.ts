@@ -13,6 +13,11 @@ export function registrarConector(
   registrado = fabrica;
 }
 
+/** Em Workers não há processo vivo: temporizador não serve (SPEC-091/D9). */
+export function emWorkers(): boolean {
+  return registrado !== undefined;
+}
+
 export function conectorRegistrado(): SqlDriverAdapterFactory | undefined {
   return registrado;
 }

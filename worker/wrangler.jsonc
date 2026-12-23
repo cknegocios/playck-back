@@ -1,0 +1,35 @@
+{
+  // SPEC-091. Sem rota e sem `workers.dev`: publicar isto não atende ninguém.
+  "name": "playck-back",
+  "main": "entrada.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "placement": { "region": "aws:sa-east-1" },
+  // A importação calcula até 30 senhas num pedido.
+  "limits": { "cpu_ms": 60000 },
+  "triggers": { "crons": ["* * * * *"] },
+  "services": [{ "binding": "EU_MESMO", "service": "playck-back" }],
+  // O id definitivo entra quando o Hyperdrive de produção for criado.
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }
+  ],
+  // Rotas de convite e de senha levam token no caminho.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false }
+  },
+  "alias": {
+    "@prisma/client": "../node_modules/@prisma/client/default.js",
+    "bcrypt": "bcryptjs",
+    "@aws-sdk/client-s3": "./stubs/aws.cjs",
+    "@aws-sdk/s3-request-presigner": "./stubs/aws.cjs",
+    "@nestjs/microservices": "./stubs/vazio.cjs",
+    "@nestjs/microservices/microservices-module": "./stubs/vazio.cjs",
+    "@nestjs/websockets/socket-module": "./stubs/vazio.cjs",
+    "@fastify/static": "./stubs/vazio.cjs",
+    "class-transformer/storage": "./stubs/vazio.cjs"
+  }
+}

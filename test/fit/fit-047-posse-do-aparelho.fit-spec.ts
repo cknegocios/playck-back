@@ -43,7 +43,12 @@ exigirBancoLocal();
 // **Par de teste, gerado agora.** Nunca o de produção: uma FIT que precisasse
 // do par real teria de recebê-lo por variável, e aí o segredo passaria a
 // existir em mais um lugar — exatamente o que a INV-062b evita.
-const PAR = webpush.generateVAPIDKeys();
+const NOVO = webpush.generateVAPIDKeys();
+// No job `worker` a aplicação já está no ar, com o par dela.
+const PAR = {
+  publicKey: process.env.PUSH_VAPID_PUBLIC_KEY ?? NOVO.publicKey,
+  privateKey: process.env.PUSH_VAPID_PRIVATE_KEY ?? NOVO.privateKey,
+};
 process.env.PUSH_VAPID_PUBLIC_KEY = PAR.publicKey;
 process.env.PUSH_VAPID_PRIVATE_KEY = PAR.privateKey;
 process.env.PUSH_VAPID_SUBJECT = 'mailto:fit@playck.test';

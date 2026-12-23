@@ -1,0 +1,12 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": "(fit-001|fit-002|fit-025|fit-046|fit-047|fit-050-caixa|spec-054-reserva|spec-072|spec-076|spec-078)[^/]*\\.fit-spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^\\./app-real$": "<rootDir>/worker/app-real-no-worker.ts"
+  }
+}

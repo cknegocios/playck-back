@@ -288,6 +288,74 @@ jobs:
         env:
           NODE_OPTIONS: --require=${{ github.workspace }}/test/adaptador/processo-filho.cjs
 
+  # SPEC-091 — o Back compilado e empacotado, dentro do `workerd`: entrada,
+  # tarefas, limite de login e os FITs de concorrência contra duas máquinas.
+  # Nada é publicado: `--dry-run` só empacota.
+  worker:
+    name: worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      WRANGLER_SEND_METRICS: 'false'
+      SEED_ADMIN_SENHA: senha-ficticia-do-ci
+      SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
+      EMAIL_DA_PROVA: aluno1@playck-qa.demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Dependências
+        run: |
+          pnpm install --frozen-lockfile & RAIZ=$!
+          (cd worker && npm ci --no-audit --no-fund)
+          wait $RAIZ
+      - name: Compila e empacota, com o Prisma sem motor nativo
+        run: |
+          pnpm build && test -s dist/worker/tarefas.js
+          PRISMA_CLIENT_ENGINE_TYPE=client pnpm exec prisma generate
+          (cd worker && npx wrangler deploy --dry-run --outdir out)
+          test -s worker/out/entrada.js && ls -la worker/out
+          pnpm exec prisma generate
+      - name: Banco
+        run: pnpm exec prisma migrate deploy && pnpm exec ts-node prisma/seed.ts
+      - name: Sobe duas máquinas
+        working-directory: worker
+        run: |
+          node preparar-teste.mjs
+          npx wrangler dev -c wrangler.teste.json --port 8787 --inspector-port 9229 --persist-to .wrangler/a > a.log 2>&1 &
+          npx wrangler dev -c wrangler.teste.json --port 8788 --inspector-port 9230 --persist-to .wrangler/b > b.log 2>&1 &
+          for p in 8787 8788; do
+            for i in $(seq 40); do curl -sf -m 5 -o /dev/null localhost:$p/api/v1 && break; sleep 1; done
+            curl -sf -m 5 -o /dev/null localhost:$p/api/v1 || { tail -60 a.log b.log; exit 1; }
+          done
+      - name: Provas da entrada
+        working-directory: worker
+        run: node provar.mjs
+      - name: FITs contra as duas máquinas
+        if: always()
+        run: pnpm run test:fit:worker
+      - name: Log do Worker
+        if: failure()
+        run: grep -vE 'Mapped|RouterExplorer|InstanceLoader|RoutesResolver|^$' worker/a.log | tail -80 | cut -c1-400
+
   # SPEC-043 — o gate de concorrência como CHECK DE PR, em toda PR, sem
   # detector de paths. Antes ele morava num passo condicional de um workflow
   # manual e ficou 26 dias sem rodar com cinco badges verdes

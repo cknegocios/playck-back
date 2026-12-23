@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { WorkerDeExclusao } from './worker-de-exclusao.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 export const INTERVALO_PADRAO_MS = 5 * 60 * 1000;
 
@@ -39,7 +40,7 @@ export class AgendadorDeExclusao implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(
