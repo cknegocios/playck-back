@@ -91,7 +91,7 @@ export class TiposDeAdicionalService {
     try {
       await this.prisma.tipoDeAdicional.delete({ where: { id } });
     } catch (error) {
-      // `23001` (FK `RESTRICT`): um adicional entrou entre a contagem e o
+      // FK `RESTRICT`: um adicional entrou entre a contagem e o
       // `DELETE`. A contagem da resposta é relida DEPOIS da recusa.
       await traduzirRecusaDoCatalogo(error, 'apagar-tipo', () =>
         this.contarAdicionais(companyId, id),
