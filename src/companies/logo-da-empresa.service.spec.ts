@@ -5,6 +5,7 @@ import {
   LogoDaEmpresaService,
   MOTIVO_REMOCAO_LOGO,
   MOTIVO_TROCA_LOGO,
+  soLogoExterna,
 } from './logo-da-empresa.service';
 import type { AccessTokenPayload } from '../common/types/jwt-payload.type';
 
@@ -344,5 +345,23 @@ describe('remover — e a `logo_url` antiga volta a valer', () => {
       c.servico.remover(EMPRESA_A, gestorDeB),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(c.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('SPEC-091/E — `logo_url` é só endereço de fora', () => {
+  it('o endereço do nosso arquivo não conta, em qualquer servidor', () => {
+    for (const base of [
+      CDN,
+      'https://x.supabase.co/storage/v1/object/public/b/',
+    ]) {
+      expect(soLogoExterna(`${base}${chaveDe(EMPRESA_A)}`)).toBeNull();
+      expect(soLogoExterna(`${base}${chaveDe(EMPRESA_A)}?v=1`)).toBeNull();
+    }
+  });
+
+  it('o de fora fica como veio, e a ausência continua ausência', () => {
+    const fora = 'https://clube.exemplo/empresas/logo.webp';
+    expect(soLogoExterna(fora)).toBe(fora);
+    expect(soLogoExterna(null)).toBeNull();
   });
 });

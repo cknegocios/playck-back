@@ -1,5 +1,6 @@
 // SPEC-091 — o que só o Worker inteiro prova. Roda no CI, contra dois `workerd`
 // (duas máquinas) e um Postgres descartável.
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { PrismaClient } = createRequire(import.meta.url)(
   '../node_modules/@prisma/client',
@@ -120,6 +121,61 @@ conferir(
   'o cron chama as tarefas pelo próprio Worker',
   cron.status === 200 && !/exception/i.test(cron.corpo),
   `${cron.status} ${cron.corpo.slice(0, 120)}`,
+);
+
+// --- Arquivos ------------------------------------------------------------------
+const entrou = JSON.parse(
+  (
+    await postar(
+      A,
+      '/auth/login',
+      {
+        email: 'admin@playck-qa.demo',
+        senha: process.env.SEED_ADMIN_SENHA,
+      },
+      { 'cf-connecting-ip': '203.0.113.10' },
+    )
+  ).corpo,
+);
+const autorizacao = { authorization: `Bearer ${entrou.accessToken}` };
+const eu = JSON.parse(
+  (await status(`${A}/api/v1/me/company`, { headers: autorizacao })).corpo,
+);
+const imagem = readFileSync('../test/fixtures/webp/valido-vp8-lossy.webp');
+const enviar = (rota, bytes) => {
+  const corpo = new FormData();
+  corpo.append('arquivo', new Blob([bytes], { type: 'image/webp' }), 'a.webp');
+  return status(`${A}/api/v1${rota}`, {
+    method: 'PUT',
+    headers: autorizacao,
+    body: corpo,
+  });
+};
+const logo = await enviar(`/companies/${eu.id}/logo`, imagem);
+const urlDaLogo = logo.status === 200 ? JSON.parse(logo.corpo).logoUrl : '';
+const aberta = urlDaLogo ? await fetch(urlDaLogo) : undefined;
+conferir(
+  'a logo enviada pelo Worker abre sem credencial, igual ao que subiu',
+  aberta?.status === 200 &&
+    Buffer.from(await aberta.arrayBuffer()).equals(imagem),
+  `envio=${logo.status} leitura=${aberta?.status}`,
+);
+const foto = await enviar('/me/foto', imagem);
+const urlDaFoto = foto.status === 200 ? JSON.parse(foto.corpo).fotoUrl : '';
+const semAssinatura = urlDaFoto && urlDaFoto.split('?')[0];
+const [comAss, semAss] = urlDaFoto
+  ? await Promise.all([fetch(urlDaFoto), fetch(semAssinatura)])
+  : [];
+conferir(
+  'a foto de pessoa só abre com a assinatura',
+  comAss?.status === 200 && semAss.status >= 400,
+  `envio=${foto.status} com=${comAss?.status} sem=${semAss?.status}`,
+);
+const grande = await enviar('/me/foto', Buffer.alloc(3 * 1024 * 1024));
+conferir(
+  'arquivo acima de 2 MB é 413',
+  grande.status === 413,
+  `status=${grande.status}`,
 );
 
 // --- Configuração de produção incompleta --------------------------------------

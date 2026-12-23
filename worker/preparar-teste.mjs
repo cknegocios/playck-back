@@ -30,13 +30,11 @@ const valores = {
   SEGREDO_DAS_TAREFAS: randomBytes(32).toString('hex'),
   JWT_ACCESS_SECRET: 'fit-access-secret',
   JWT_REFRESH_SECRET: 'fit-refresh-secret',
-  SPACES_REGION: 'nyc3',
-  SPACES_ENDPOINT: 'https://nyc3.digitaloceanspaces.com',
-  SPACES_BUCKET: 'playck-ci',
-  SPACES_CDN_URL: 'https://playck-ci.nyc3.cdn.digitaloceanspaces.com',
-  SPACES_KEY: 'ci-spaces-key',
-  SPACES_SECRET: 'ci-spaces-secret',
 };
+// O Supabase local do CI, já no ambiente deste passo.
+for (const nome of Object.keys(process.env)) {
+  if (nome.startsWith('SUPABASE_')) valores[nome] = process.env[nome];
+}
 const linhas = Object.entries(valores).map(([n, v]) => `${n}=${v}\n`);
 writeFileSync('.dev.vars', linhas.join(''));
 // Os passos seguintes usam os mesmos valores.

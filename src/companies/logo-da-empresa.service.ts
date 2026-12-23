@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { LogoDaEmpresaResponseDto } from '../storage/dto/midia-response.dto';
-import { conferirChave, montarChave } from '../storage/chave-de-midia';
+import {
+  conferirChave,
+  montarChave,
+  parsearChave,
+} from '../storage/chave-de-midia';
 import { FilaDeExclusao } from '../storage/fila-de-exclusao.service';
 import {
   STORAGE_PROVIDER,
@@ -41,6 +45,20 @@ export const LOGO_DE_OUTRA_EMPRESA = {
 
 export const MOTIVO_TROCA_LOGO = 'logo_trocada';
 export const MOTIVO_REMOCAO_LOGO = 'logo_removida';
+
+/**
+ * `logo_url` é endereço **de fora**. O formulário do SAdmin devolve no `PATCH` o
+ * endereço que a API resolveu, e ele ia parar na coluna: remover a logo deixava
+ * a tela apontando para arquivo apagado, e trocar de fornecedor, para o antigo.
+ * Reconhece pela gramática da chave, em qualquer servidor.
+ */
+export function soLogoExterna(url: string | null): string | null {
+  if (url === null) {
+    return null;
+  }
+  const chave = url.split(/[?#]/)[0].split('/').slice(-5).join('/');
+  return parsearChave(chave).valida ? null : url;
+}
 
 /** O que toda tela precisa saber para desenhar a marca da empresa. */
 /** SPEC-021/TASK-005 — a forma canonica vive no DTO. */
@@ -78,7 +96,7 @@ export class LogoDaEmpresaService {
    */
   resolver(empresa: EmpresaComLogo): LogoResolvida {
     if (empresa.logoKey === null) {
-      return { logoUrl: empresa.logoUrl };
+      return { logoUrl: soLogoExterna(empresa.logoUrl) };
     }
 
     // Mesmo sendo pública, a chave passa pela conferência (INV-037): é ela
@@ -97,7 +115,7 @@ export class LogoDaEmpresaService {
         companyId: empresa.id,
         motivo: conferida.motivo,
       });
-      return { logoUrl: empresa.logoUrl };
+      return { logoUrl: soLogoExterna(empresa.logoUrl) };
     }
 
     return { logoUrl: this.provider.urlPublica(conferida.chave.key) };

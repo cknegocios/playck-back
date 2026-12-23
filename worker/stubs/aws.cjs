@@ -1,7 +1,10 @@
-// Os arquivos vão para o Supabase na fatia E; até lá, o Worker não os serve.
+// No Worker os arquivos são do Supabase (`SupabaseStorageProvider`), que não usa o
+// SDK da AWS. Isto só o tira do pacote; se for chamado, é configuração errada.
 class SemArquivos {
   send() {
-    return Promise.reject(new Error('Arquivos ainda não ligados no Worker.'));
+    return Promise.reject(
+      new Error('O Worker não usa o Spaces: confira STORAGE_PROVEDOR.'),
+    );
   }
 }
 module.exports = {
@@ -12,5 +15,7 @@ module.exports = {
   DeleteObjectCommand: class {},
   ListObjectsV2Command: class {},
   getSignedUrl: () =>
-    Promise.reject(new Error('Arquivos ainda não ligados no Worker.')),
+    Promise.reject(
+      new Error('O Worker não usa o Spaces: confira STORAGE_PROVEDOR.'),
+    ),
 };
