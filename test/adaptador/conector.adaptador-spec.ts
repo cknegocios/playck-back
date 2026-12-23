@@ -10,6 +10,8 @@ import {
   fabricaPg,
 } from '../../src/prisma/adaptador/conector-pg';
 import { executarNaRequisicao } from '../../src/prisma/adaptador/contexto-da-requisicao';
+import { registrarConector } from '../../src/prisma/adaptador/conector-registrado';
+import { PrismaService } from '../../src/prisma/prisma.service';
 import { exigirBancoLocal } from '../banco/exigir-banco-local';
 
 exigirBancoLocal();
@@ -66,6 +68,48 @@ describe('SPEC-091 — o conector do Worker', () => {
     expect(await linhas()).toBe(0);
   });
 
+  /**
+   * O prazo vence com a primeira escrita presa numa trava. A segunda, da mesma
+   * operação, sairia depois do `ROLLBACK` e gravaria sozinha.
+   */
+  it('escrita aninhada além do prazo não grava os passos seguintes', async () => {
+    const marca = `spec091-${Date.now()}`;
+    const { id } = await db.empresa.create({
+      data: { nome: marca, slug: marca },
+    });
+    try {
+      let travou = () => {};
+      const travada = new Promise<void>((pronto) => (travou = pronto));
+      const segura = db.$transaction(async (tx) => {
+        await tx.$executeRaw`UPDATE empresas SET nome = nome WHERE id = ${id}::uuid`;
+        travou();
+        await new Promise((r) => setTimeout(r, 1_500));
+      });
+      await travada;
+      await expect(
+        db.$transaction(
+          (tx) =>
+            tx.empresa.update({
+              where: { id },
+              data: {
+                nome: `${marca}-novo`,
+                niveis: { create: { nome: 'fora da transação', ordem: 1 } },
+              },
+            }),
+          { timeout: 500 },
+        ),
+      ).rejects.toMatchObject({ code: 'P2028' });
+      await segura;
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await db.nivel.count({ where: { companyId: id } })).toBe(0);
+      const { nome } = await db.empresa.findUniqueOrThrow({ where: { id } });
+      expect(nome).toBe(marca);
+    } finally {
+      await db.nivel.deleteMany({ where: { companyId: id } });
+      await db.empresa.delete({ where: { id } });
+    }
+  });
+
   it('pool ocupado vira P2024', async () => {
     const curto = novo(1, 300);
     const segura = curto
@@ -108,5 +152,71 @@ describe('SPEC-091 — o conector do Worker', () => {
       `SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'spec091_unico'`,
     );
     expect(n).toBe(0);
+  });
+
+  /** Quantas requisições abriram conexão, de 20 com o mesmo `findUnique`. */
+  const conexoesDe20 = async (cliente: PrismaClient) => {
+    let abertas = 0;
+    const execucoes = Array.from({ length: 20 }, () => {
+      const real = fabricaPg(url, { maximo: 1 });
+      const contada = {
+        ...real,
+        connect: () => {
+          abertas++;
+          return real.connect();
+        },
+      };
+      return executarNaRequisicao(contada, () =>
+        cliente.empresa.findUnique({
+          where: { id: '00000000-0000-4000-8000-000000000091' },
+        }),
+      );
+    });
+    await Promise.all(execucoes.map((e) => e.resposta));
+    await Promise.all(execucoes.map((e) => e.fim));
+    return abertas;
+  };
+
+  it('`findUnique` iguais de requisições diferentes não se juntam na conexão de uma', async () => {
+    // O controle: sem a correção, o Prisma junta.
+    const semCorrecao = new PrismaClient({ adapter: fabricaDaRequisicao() });
+    expect(await conexoesDe20(semCorrecao)).toBeLessThan(20);
+
+    const corrigido = clienteTraduzido(
+      new PrismaClient({ adapter: fabricaDaRequisicao() }),
+    );
+    expect(await conexoesDe20(corrigido)).toBe(20);
+  });
+
+  it('o `PrismaService` com o conector registrado: subida, modelo, transação e erro traduzido', async () => {
+    registrarConector(fabricaDaRequisicao());
+    try {
+      const servico = new PrismaService();
+      expect(servico).toBeInstanceOf(PrismaService);
+      servico.onModuleInit();
+      const marca = `spec091-servico-${Date.now()}`;
+      const { resposta, fim } = executarNaRequisicao(
+        fabricaPg(url, { maximo: 2 }),
+        async () => {
+          const dados = { nome: marca, slug: marca };
+          const { id } = await servico.$transaction((tx) =>
+            tx.empresa.create({ data: dados }),
+          );
+          const repetida = await servico.empresa
+            .create({ data: dados })
+            .catch((erro: unknown) => erro);
+          await servico.empresa.delete({ where: { id } });
+          return repetida;
+        },
+      );
+      expect(await resposta).toMatchObject({
+        code: 'P2002',
+        meta: { target: ['nome'] },
+      });
+      await fim;
+      await servico.onModuleDestroy();
+    } finally {
+      registrarConector(undefined);
+    }
   });
 });

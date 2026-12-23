@@ -1,5 +1,8 @@
 import { Prisma } from '@prisma/client';
-import { ehServidorOcupado } from '../../common/erros/erro-transitorio';
+import {
+  CODIGOS_DE_INFRA,
+  ehServidorOcupado,
+} from '../../common/erros/erro-transitorio';
 import { sqlstateDoErro } from '../../courts/recusas-de-estoque';
 import { traduzirErroDoConector } from './traduzir-erro-do-conector';
 
@@ -74,5 +77,33 @@ describe('SPEC-091/D3 — o erro do conector volta ao formato do motor nativo', 
     const erro = traduzirErroDoConector(new Error(mensagem), false);
     expect(erro).toMatchObject({ code: 'P2024' });
     expect(ehServidorOcupado(erro)).toBe(true);
+  });
+
+  /** DEF-013 — sem isto, a queda do banco vira "conflito de horário". */
+  it.each([
+    [doConector({ kind: 'DatabaseNotReachable' }), 'P1001'],
+    [doConector({ kind: 'SocketTimeout' }), 'P1008'],
+    [doConector({ kind: 'ConnectionClosed' }), 'P1017'],
+    [doConector({ kind: 'postgres', originalCode: '58000' }), 'P2024'],
+    [
+      doConector({ kind: 'TooManyConnections', originalCode: '53300' }),
+      'P2024',
+    ],
+    [new Error('Connection terminated due to connection timeout'), 'P2024'],
+    [new Error('Connection terminated unexpectedly'), 'P1017'],
+  ])('queda de conexão é infraestrutura: %s → %s', (cru, codigo) => {
+    for (const sqlCru of [false, true]) {
+      expect(traduzirErroDoConector(cru, sqlCru)).toMatchObject({
+        code: codigo,
+      });
+    }
+    expect(CODIGOS_DE_INFRA.has(codigo)).toBe(true);
+  });
+
+  it('erro com código próprio não é julgado pelo texto', () => {
+    const erro = conhecido('P2025', {});
+    erro.message = 'Connection terminated';
+    delete erro.meta;
+    expect(traduzirErroDoConector(erro, false)).toBe(erro);
   });
 });

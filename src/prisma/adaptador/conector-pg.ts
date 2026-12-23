@@ -5,6 +5,7 @@ import type {
   Transaction,
 } from '@prisma/driver-adapter-utils';
 import { bancoDaRequisicao } from './contexto-da-requisicao';
+import { TRANSACAO_ENCERRADA } from './traduzir-erro-do-conector';
 
 /**
  * SPEC-091/D2 — **`COMMIT` recusado tem de devolver a conexão.**
@@ -13,6 +14,11 @@ import { bancoDaRequisicao } from './contexto-da-requisicao';
  * Prisma 6.19.3, quando ele falha, o motor não chama `commit()` nem
  * `rollback()` do conector, e são eles que devolvem a conexão ao pool: ela
  * ficava presa, e fechar o pool nunca terminava. Medido no spike da ADR-034.
+ *
+ * E **depois do `COMMIT` ou do `ROLLBACK`, nada mais roda por ela.** Uma escrita
+ * aninhada tem vários passos, e o Prisma não confere o prazo entre eles: se ele
+ * vence no primeiro, os seguintes sairiam depois do `ROLLBACK`, cada um gravando
+ * sozinho, numa conexão que já pode ser de outro.
  */
 export function devolverSeRecusar(transacao: Transaction): Transaction {
   let devolvida = false;
@@ -21,17 +27,36 @@ export function devolverSeRecusar(transacao: Transaction): Transaction {
     devolvida = true;
     await devolver();
   };
-  // `call`, e não `bind`: sem `strictBindCallApply`, o `bind` devolve `any`.
-  const { commit, rollback, executeRaw } = transacao;
-  const executar: Transaction['executeRaw'] = (instrucao) =>
-    executeRaw.call(transacao, instrucao) as Promise<number>;
-  transacao.commit = umaVez(() => commit.call(transacao) as Promise<void>);
-  transacao.rollback = umaVez(() => rollback.call(transacao) as Promise<void>);
+  // Sem `strictBindCallApply`, o `bind` devolve `any`: daí os tipos à mão.
+  const consultar = transacao.queryRaw.bind(
+    transacao,
+  ) as Transaction['queryRaw'];
+  const executar = transacao.executeRaw.bind(
+    transacao,
+  ) as Transaction['executeRaw'];
+  transacao.commit = umaVez(
+    transacao.commit.bind(transacao) as Transaction['commit'],
+  );
+  transacao.rollback = umaVez(
+    transacao.rollback.bind(transacao) as Transaction['rollback'],
+  );
+
+  let encerrada = false;
+  transacao.queryRaw = async (consulta) => {
+    if (encerrada) throw new Error(TRANSACAO_ENCERRADA);
+    return consultar(consulta);
+  };
   transacao.executeRaw = async (instrucao) => {
+    if (!/^(COMMIT|ROLLBACK)$/.test(instrucao.sql)) {
+      if (encerrada) throw new Error(TRANSACAO_ENCERRADA);
+      return executar(instrucao);
+    }
+    // Antes de enviar: o que chegar daqui em diante já está fora.
+    encerrada = true;
     try {
       return await executar(instrucao);
     } catch (erro) {
-      if (/^(COMMIT|ROLLBACK)$/.test(instrucao.sql)) await transacao.rollback();
+      await transacao.rollback();
       throw erro;
     }
   };
@@ -64,11 +89,11 @@ export function fabricaPg(
     adapterName: conector.adapterName,
     connect: async () => {
       const banco = await conector.connect();
-      const { startTransaction } = banco;
+      const iniciar = banco.startTransaction.bind(
+        banco,
+      ) as SqlDriverAdapter['startTransaction'];
       banco.startTransaction = async (nivel) =>
-        devolverSeRecusar(
-          await (startTransaction.call(banco, nivel) as Promise<Transaction>),
-        );
+        devolverSeRecusar(await iniciar(nivel));
       return banco;
     },
   };

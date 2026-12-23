@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
  * quem perde a disputa por um horário recebia `500` em vez de `409`.
  */
 interface Causa {
+  kind?: string;
   code?: string;
   originalCode?: string;
   message?: string;
@@ -21,9 +22,30 @@ interface Causa {
   constraint?: { fields?: string[]; index?: string };
 }
 
-/** Pool cheio no `pg`, e a versão do Hyperdrive para a mesma situação. */
-const FILA_ESTOURADA =
-  /timeout exceeded when trying to connect|Failed to acquire a connection from the pool/;
+/** O que `devolverSeRecusar` lança: o `P2028` do motor nativo. */
+export const TRANSACAO_ENCERRADA = 'Transação já encerrada (SPEC-091/D2).';
+
+/** Falhas do `pg` e do seu pool que não trazem código nenhum. */
+const POR_TEXTO: [RegExp, string][] = [
+  [
+    /timeout exceeded when trying to connect|due to connection timeout|Failed to acquire a connection from the pool/,
+    'P2024',
+  ],
+  [/Connection terminated|Client has encountered a connection error/, 'P1017'],
+];
+
+/**
+ * Infraestrutura, e nunca regra: sem código de `CODIGOS_DE_INFRA`, a borda
+ * leria a queda do banco como conflito de horário (DEF-013). `53300` é o banco
+ * sem conexão livre; `58000`, o Hyperdrive sem conseguir uma.
+ */
+const DE_INFRA: Record<string, string> = {
+  DatabaseNotReachable: 'P1001',
+  SocketTimeout: 'P1008',
+  ConnectionClosed: 'P1017',
+  '53300': 'P2024',
+  '58000': 'P2024',
+};
 
 function causaDe(erro: unknown): Causa | undefined {
   const e = erro as {
@@ -35,6 +57,13 @@ function causaDe(erro: unknown): Causa | undefined {
   return e?.meta?.driverAdapterError?.cause;
 }
 
+function codigoPeloTexto(erro: unknown): string | undefined {
+  // Só erro cru do `pg`: o que já tem código tem dono.
+  if (!(erro instanceof Error) || 'code' in erro) return undefined;
+  if (erro.message.includes(TRANSACAO_ENCERRADA)) return 'P2028';
+  return POR_TEXTO.find(([texto]) => texto.test(erro.message))?.[1];
+}
+
 const opcional = (valor: string | undefined): string =>
   valor == null ? 'None' : `Some(${JSON.stringify(valor)})`;
 
@@ -43,16 +72,19 @@ export function traduzirErroDoConector(
   sqlCru: boolean,
 ): unknown {
   const clientVersion = Prisma.prismaVersion.client;
-  if (erro instanceof Error && FILA_ESTOURADA.test(erro.message)) {
+  const causa = causaDe(erro);
+  const sqlstate = causa?.originalCode ?? causa?.code;
+  const deInfra = causa
+    ? (DE_INFRA[sqlstate ?? ''] ?? DE_INFRA[causa.kind ?? ''])
+    : codigoPeloTexto(erro);
+  if (deInfra) {
     return new Prisma.PrismaClientKnownRequestError(
-      'Timed out fetching a new connection from the connection pool.',
-      { code: 'P2024', clientVersion },
+      `Falha na conexão com o banco (${deInfra}): ${(erro as Error).message}`,
+      { code: deInfra, clientVersion },
     );
   }
-  const causa = causaDe(erro);
   if (!causa) return erro;
 
-  const sqlstate = causa.originalCode ?? causa.code;
   const mensagem = causa.originalMessage ?? causa.message ?? '';
   const alvo = causa.constraint?.fields ?? causa.constraint?.index;
 

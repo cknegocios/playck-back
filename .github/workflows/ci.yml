@@ -229,13 +229,13 @@ jobs:
   # banco inteira. Fora dela só `spec-086-ordem-da-trava`: ele lê `BEGIN` e
   # `COMMIT` no evento `query`, que este conector não emite; roda no `build`.
   banco-adaptador:
-    name: banco-adaptador (${{ matrix.parte }}/3)
+    name: banco-adaptador (${{ matrix.parte }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2, 3]
+        parte: [1/3, 2/3, 3/3, fit]
     services:
       postgres:
         image: postgres:17
@@ -253,6 +253,14 @@ jobs:
       DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
       PRISMA_CLIENT_ENGINE_TYPE: client
       SUITE_PELO_CONECTOR: '1'
+      JWT_ACCESS_SECRET: fit-access-secret
+      JWT_REFRESH_SECRET: fit-refresh-secret
+      SPACES_REGION: nyc3
+      SPACES_ENDPOINT: https://nyc3.digitaloceanspaces.com
+      SPACES_BUCKET: playck-ci
+      SPACES_CDN_URL: https://playck-ci.nyc3.cdn.digitaloceanspaces.com
+      SPACES_KEY: ci-spaces-key
+      SPACES_SECRET: ci-spaces-secret
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -266,7 +274,7 @@ jobs:
       - run: pnpm exec ts-node -T -r ./test/adaptador/processo-filho.cjs -e "require('./test/banco/bootstrap-role-de-limpeza').default()"
       - run: pnpm exec prisma generate
       - name: O conector sozinho
-        if: matrix.parte == 1
+        if: matrix.parte == 'fit'
         run: pnpm run test:adaptador
       # O conector não lê o tipo `name` do catálogo do Postgres, que só os
       # testes consultam sem converter; `src/` sempre converte.
@@ -274,7 +282,9 @@ jobs:
           D=$(dirname "$(node -p "require.resolve('@prisma/adapter-pg')")")
           sed -i 's/case ScalarColumnType\.TEXT:/case 19: &/' "$D/index.js"
           grep -q 'case 19: case' "$D/index.js"
-      - run: pnpm run test:banco:adaptador --shard=${{ matrix.parte }}/3
+      - run: >-
+          pnpm run ${{ matrix.parte == 'fit' && 'test:fit:adaptador'
+          || format('test:banco:adaptador --shard={0}', matrix.parte) }}
         env:
           NODE_OPTIONS: --require=${{ github.workspace }}/test/adaptador/processo-filho.cjs
 
