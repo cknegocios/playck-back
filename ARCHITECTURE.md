@@ -2112,6 +2112,12 @@ vem junto com o `@Throttle` em `LimiteDeLogin()` / `LimitePublico()`
 pelo mesmo motivo da INV-048. **Rota pública nova precisa usar as fábricas**;
 o gate é `contagem-por-ip.spec.ts`, que confere os handlers reais.
 
+**Em Workers a contagem é outra** (SPEC-091/D8,
+`common/throttle/contagem-do-worker.ts`): janela acima de 1 minuto conta na
+tabela `limites_de_tentativa`, e o limite geral, na memória da máquina. Em Node
+segue o `Map` do `@nestjs/throttler`, e a tabela fica vazia. Gate:
+`test/banco/spec-091-contagem-do-worker.db-spec.ts`.
+
 ### A lista de espera: uma tabela cuja regra mais cara não cabe nela (SPEC-064)
 
 `lista_de_espera` (migration `20260920200000`, SPEC-064/TASK-001) guarda **duas
