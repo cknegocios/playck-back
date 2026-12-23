@@ -95,6 +95,39 @@ conferir(
   `status=${outro.status}`,
 );
 
+// --- Código no caminho ---------------------------------------------------------
+// Passa pelo endereço neutro, e o limite continua sendo de quem pediu.
+const convite = (ip) =>
+  status(`${A}/api/v1/public/invites/codigo-que-nao-existe`, {
+    headers: { 'cf-connecting-ip': ip },
+  });
+const convites = [];
+for (let i = 0; i < 11; i++) convites.push(await convite('203.0.113.20'));
+const vizinho = await convite('203.0.113.21');
+conferir(
+  'convite inexistente responde 404, o 11º do mesmo IP é barrado e o vizinho não',
+  convites.slice(0, 10).every((r) => r.status === 404) &&
+    convites[10].status === 429 &&
+    vizinho.status === 404,
+  JSON.stringify([...convites, vizinho].map((r) => r.status)),
+);
+conferir(
+  'a resposta do convite não mostra o endereço neutro',
+  !convites[0].corpo.includes('interno'),
+  convites[0].corpo.slice(0, 120),
+);
+const intruso = await status(`${A}/__interno/oculto`, {
+  headers: {
+    'x-segredo-das-tarefas': 'x'.repeat(64),
+    'x-endereco-oculto': `${A}/api/v1`,
+  },
+});
+conferir(
+  'o endereço neutro não abre sem o segredo',
+  intruso.status === 404,
+  `status=${intruso.status}`,
+);
+
 // --- Trabalho depois da resposta --------------------------------------------
 const email = process.env.EMAIL_DA_PROVA;
 const antes = await db.pedidoDeRedefinicao.count({ where: { email } });

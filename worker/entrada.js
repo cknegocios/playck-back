@@ -12,7 +12,10 @@ import { TAMANHO_MAXIMO_BYTES } from '../dist/storage/upload-de-midia.js';
 import {
   CABECALHO_DO_SEGREDO,
   CAMINHO_DAS_TAREFAS,
+  COM_CODIGO_NO_CAMINHO,
   comIpDoVisitante,
+  pedidoOculto,
+  pedidoRevelado,
   tarefaPedida,
 } from '../dist/worker/porta-de-entrada.js';
 import { RegistradorDoWorker } from '../dist/worker/registrador.js';
@@ -56,13 +59,25 @@ function comBanco(env, ctx, trabalho) {
   return resposta;
 }
 
+const falhaInterna = () =>
+  Response.json(
+    { statusCode: 500, message: 'Internal server error' },
+    { status: 500 },
+  );
+
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(recebido, env, ctx) {
+    const { pathname } = new URL(recebido.url);
+    if (COM_CODIGO_NO_CAMINHO.test(pathname)) {
+      // Nada pode ser registrado aqui: a linha levaria o endereço junto.
+      return env.EU_MESMO.fetch(
+        pedidoOculto(recebido, env.SEGREDO_DAS_TAREFAS),
+      ).catch(falhaInterna);
+    }
     try {
-      const { pathname } = new URL(request.url);
       const tarefa = tarefaPedida(
         pathname,
-        request.headers,
+        recebido.headers,
         env.SEGREDO_DAS_TAREFAS,
       );
       if (tarefa) {
@@ -71,7 +86,11 @@ export default {
         );
         return new Response(null, { status: deuCerto ? 204 : 500 });
       }
-      const headers = comIpDoVisitante(request.headers);
+      const revelado = pedidoRevelado(recebido, env.SEGREDO_DAS_TAREFAS);
+      const request = revelado ?? recebido;
+      const headers = revelado
+        ? revelado.headers
+        : comIpDoVisitante(recebido.headers);
       let pedido;
       if (Number(headers.get('content-length')) > TAMANHO_MAXIMO_BYTES) {
         // Nenhuma rota aceita isto, e o Back recusa pelo tamanho declarado, sem
@@ -95,10 +114,7 @@ export default {
       console.error(
         JSON.stringify({ evento: 'entrada_falhou', detalhe: erro?.name }),
       );
-      return Response.json(
-        { statusCode: 500, message: 'Internal server error' },
-        { status: 500 },
-      );
+      return falhaInterna();
     }
   },
 

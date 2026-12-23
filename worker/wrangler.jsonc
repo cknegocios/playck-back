@@ -17,7 +17,8 @@
   "hyperdrive": [
     { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }
   ],
-  // Rotas de convite e de senha levam token no caminho.
+  // Cada linha guardada leva o endereço do pedido: os que têm código no caminho
+  // passam pelo endereço neutro (`pedidoOculto`).
   "observability": {
     "enabled": true,
     "redact_query_string": true,
