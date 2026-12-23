@@ -33,7 +33,7 @@ const { criarCliente, fabricaPg } = require('./cliente-com-adaptador.cjs');
 
   // Pool ocupado vira P2024, que o Back responde como 503.
   const curto = criarCliente(real, fabricaPg(process.env.DATABASE_URL, 1, 500));
-  const segura = curto.$queryRawUnsafe('SELECT 1 AS um FROM pg_sleep(2)');
+  const segura = curto.$queryRawUnsafe('SELECT 1 AS um FROM pg_sleep(2)').then((r) => r); // sem o then, a consulta não começa
   await new Promise((r) => setTimeout(r, 200));
   const cheio = await curto.$queryRawUnsafe('SELECT 1 AS um').then(() => null, (e) => e);
   await segura;

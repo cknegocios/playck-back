@@ -13,7 +13,7 @@ async function medir(nome, caminho, vale = (r) => r.ok) {
   const ok = vale(r, corpo); if (!ok) falhas++;
   console.log(`${ok ? 'OK    ' : 'FALHOU'} ${nome} status=${r.status} ${Math.round(performance.now() - t)}ms ${corpo.slice(0, ok ? 120 : 1500)}`);
 }
-async function heap(rotulo) {
+async function heap(rotulo, calado) {
   try {
     const alvos = await (await fetch('http://127.0.0.1:9229/json')).json();
     const ws = new WebSocket(alvos[0].webSocketDebuggerUrl, { headers: { Origin: 'http://localhost' } });
@@ -26,9 +26,13 @@ async function heap(rotulo) {
     });
     await pedir('Runtime.enable');
     const a = await pedir('Runtime.getHeapUsage');
-    const mb = (n) => (n / 1048576).toFixed(1);
-    console.log(`HEAP ${rotulo}: usado=${mb(a.usedSize)}MB reservado=${mb(a.totalSize)}MB`);
+    // Vivo = o que sobra depois da limpeza: é o que a Cloudflare não consegue recolher.
+    await pedir('HeapProfiler.collectGarbage');
+    const v = await pedir('Runtime.getHeapUsage');
+    const mb = (n) => ((n ?? 0) / 1048576).toFixed(1);
+    if (!calado) console.log(`HEAP ${rotulo}: usado=${mb(a.usedSize)}MB reservado=${mb(a.totalSize)}MB | VIVO=${mb(v.usedSize)}MB reservado=${mb(v.totalSize)}MB fora=${mb(v.embedderHeapUsedSize)}+${mb(v.backingStorageSize)}MB`);
     ws.close();
+    return v.usedSize / 1048576;
   } catch (e) { console.log(`HEAP ${rotulo}: nao medido (${e.message ?? e})`); }
 }
 if (process.argv[2] === 'carga') {
@@ -45,22 +49,27 @@ if (process.argv[2] === 'carga') {
     await heap(`carga ${rodada} (700 pedidos com banco, ${Math.round(performance.now() - t)}ms)`);
   }
   console.log('HEAP estados', JSON.stringify(estados));
-  const entrar = () => fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@playck-qa.demo', senha: process.env.SEED_ADMIN_SENHA }) });
-  const { accessToken } = await (await entrar()).json();
+  const entrar = (g = 0) => fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `gestor${g}@teste.local`, senha: process.env.SEED_ADMIN_SENHA }) });
+  const chaves = [];
+  for (let g = 0; g < 30; g++) chaves.push((await (await entrar(g)).json()).accessToken);
+  if (chaves.some((c) => !c)) throw new Error('login de gestor falhou');
   const hoje = new Date().toISOString().slice(0, 10);
   const telas = ['agenda', `agenda/semana?inicio=${hoje}`, `agenda/${hoje}`, 'students', 'students/exportar', 'classes', 'courts', 'teachers', 'bookings', 'levels'];
   const vistos = {};
   for (const rodada of [1, 2, 3]) {
-    const t = performance.now(); let n = 0;
+    const t = performance.now(); let n = 0; let correndo = true; const vivos = [];
+    const olheiro = (async () => { while (correndo) { const v = await heap('', true); if (v) vivos.push(v); await new Promise((r) => setTimeout(r, 300)); } })();
     await Promise.all(Array.from({ length: 10 }, async () => {
       while (n < 600) {
         const i = n++; const tela = i % 60 === 0 ? 'login certo' : telas[i % telas.length];
-        const r = i % 60 === 0 ? await entrar() : await fetch(`${base}/api/v1/${tela}`, { headers: { authorization: `Bearer ${accessToken}` } });
+        const r = i % 60 === 0 ? await entrar() : await fetch(`${base}/api/v1/${tela}`, { headers: { authorization: `Bearer ${chaves[i % 30]}` } });
         const b = (await r.arrayBuffer()).byteLength; const c = `${tela} ${r.status}`;
         vistos[c] = Math.max(vistos[c] ?? 0, b);
       }
     }));
-    await heap(`logado ${rodada} (600 telas de gestor, ${Math.round(performance.now() - t)}ms)`);
+    const ms = Math.round(performance.now() - t); correndo = false; await olheiro;
+    console.log(`HEAP vivo DURANTE a rodada ${rodada}: maior=${Math.max(0, ...vivos).toFixed(1)}MB em ${vivos.length} amostras`);
+    await heap(`logado ${rodada} (600 telas de gestor, ${ms}ms)`);
   }
   console.log('HEAP telas (maior resposta em bytes)', JSON.stringify(vistos));
   process.exit(0);
