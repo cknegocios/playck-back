@@ -321,7 +321,7 @@ describe('SPEC-054/REQ-001 — o catálogo: conferência da aplicação', () => 
 });
 
 describe('SPEC-054/D10 — a recusa do BANCO, forçada entre a conferência e a escrita, dá a mesma resposta', () => {
-  it('AC-004: um adicional entra entre a contagem e o DELETE → 23001 → 422 TIPO_EM_USO com a contagem relida', async () => {
+  it('AC-004: um adicional entra entre a contagem e o DELETE → RESTRICT → 422 TIPO_EM_USO com a contagem relida', async () => {
     const tipoId = await criarTipo('Raquetes');
     const tipos = app.get(TiposDeAdicionalService);
     const real = (companyId: string, id: string): Promise<number> =>

@@ -183,6 +183,48 @@ jobs:
           REPO: ${{ github.repository }}
         run: bash scripts/guarda-fit-006.sh pnpm run test:bucket
 
+  # ADR-034 — o Supabase oferece Postgres 17, e a produção de hoje é o 18
+  # (Neon). Até o corte, as duas versões têm de passar: `build` e
+  # `fit-critical` ficam no 18, e este job repete as suítes de banco no 17.
+  # No corte, eles passam para o 17 e este job sai.
+  postgres-17:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      JWT_ACCESS_SECRET: fit-access-secret
+      JWT_REFRESH_SECRET: fit-refresh-secret
+      SPACES_REGION: nyc3
+      SPACES_ENDPOINT: https://nyc3.digitaloceanspaces.com
+      SPACES_BUCKET: playck-ci
+      SPACES_CDN_URL: https://playck-ci.nyc3.cdn.digitaloceanspaces.com
+      SPACES_KEY: ci-spaces-key
+      SPACES_SECRET: ci-spaces-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma migrate deploy
+      - run: pnpm run test:fit
+      - if: always()
+        run: pnpm run test:banco
+
   # SPEC-043 — o gate de concorrência como CHECK DE PR, em toda PR, sem
   # detector de paths. Antes ele morava num passo condicional de um workflow
   # manual e ficou 26 dias sem rodar com cinco badges verdes
