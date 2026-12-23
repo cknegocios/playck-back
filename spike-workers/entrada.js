@@ -17,6 +17,11 @@ async function iniciar() {
 }
 
 async function sondas(caminho, env) {
+  if (caminho === '/__spike/gc') {
+    if (typeof globalThis.gc !== 'function') return { ok: false };
+    for (let i = 0; i < 3; i++) globalThis.gc();
+    return { ok: true };
+  }
   if (caminho === '/__spike/bcrypt') {
     const hash = await bcrypt.hash('senha-ficticia', 12);
     return { ok: await bcrypt.compare('senha-ficticia', hash), prefixo: hash.slice(0, 7) };

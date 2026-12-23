@@ -27,7 +27,6 @@ async function heap(rotulo, calado) {
     await pedir('Runtime.enable');
     const a = await pedir('Runtime.getHeapUsage');
     // Vivo = o que sobra depois da limpeza: é o que a Cloudflare não consegue recolher.
-    await pedir('HeapProfiler.collectGarbage');
     const v = await pedir('Runtime.getHeapUsage');
     const mb = (n) => ((n ?? 0) / 1048576).toFixed(1);
     if (!calado) console.log(`HEAP ${rotulo}: usado=${mb(a.usedSize)}MB reservado=${mb(a.totalSize)}MB | VIVO=${mb(v.usedSize)}MB reservado=${mb(v.totalSize)}MB fora=${mb(v.embedderHeapUsedSize)}+${mb(v.backingStorageSize)}MB`);

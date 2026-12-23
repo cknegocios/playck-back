@@ -8,7 +8,54 @@ permissions:
   contents: read
 
 jobs:
+  memoria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: playck_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/playck_ci?schema=public
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm install --no-audit --no-fund
+        working-directory: spike-workers
+      - name: Build do Nest
+        run: pnpm build && test -s dist/main.js
+      - name: Cliente Prisma sem engine nativa e pacote do Worker
+        run: |
+          sed -i 's/provider        = "prisma-client-js"/&\n  engineType      = "client"/' prisma/schema.prisma
+          grep -q 'engineType      = "client"' prisma/schema.prisma
+          pnpm exec prisma generate
+          (cd spike-workers && npx wrangler deploy --dry-run --outdir out -c wrangler.build.jsonc)
+          ls -la spike-workers/out; test -s spike-workers/out/entrada.js
+          git checkout prisma/schema.prisma && pnpm exec prisma generate
+      - run: pnpm exec prisma migrate deploy
+      - name: Memoria com teto
+        working-directory: spike-workers
+        run: |
+          node vapid-ficticio.cjs
+          (cd .. && pnpm exec ts-node prisma/seed.ts) && node popular.cjs
+          node memoria.mjs
+        env:
+          SEED_ADMIN_SENHA: senha-ficticia-do-ci
+          SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
+
   workerd:
+    if: ${{ !contains(github.event.head_commit.message, '[so memoria]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -77,6 +124,7 @@ jobs:
           SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
 
   banco:
+    if: ${{ !contains(github.event.head_commit.message, '[so memoria]') }}
     name: banco ${{ matrix.conector }} ${{ matrix.parte }}/3
     runs-on: ubuntu-latest
     timeout-minutes: 25
