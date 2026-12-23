@@ -910,7 +910,7 @@ describe('SPEC-083/D3 — a conferência refeita sob a trava (determinístico, s
 // REQ-003 — o tempo
 // ==========================================================================
 
-describe('SPEC-083/AC-014 — 300 linhas (150 convidadas), bcrypt de verdade, numa chamada', () => {
+describe('SPEC-083/AC-014 — 300 linhas (270 convidadas), bcrypt de verdade, numa chamada', () => {
   it('importa sem P2028; a duração e o tempo das quatro escritas vão para o log (LIM-083m)', async () => {
     await turma('Lote', { capacidade: 100 });
     const linhas = ['nome;email;turma 1;telefone;nivel;turma 2;turma 3'];
@@ -919,8 +919,8 @@ describe('SPEC-083/AC-014 — 300 linhas (150 convidadas), bcrypt de verdade, nu
         `Aluno ${i};${email('lote')};${i <= 100 ? 'Lote' : ''};;Iniciante;;`,
       );
     }
-    // Linhas pares da planilha (4, 6, …, 300 — e a 2): 150 convidadas.
-    const convidar = Array.from({ length: 150 }, (_, i) => 2 + i * 2).join(',');
+    // SPEC-091/I2 — no máximo 30 sem convite por arquivo: linhas 2 a 271.
+    const convidar = Array.from({ length: 270 }, (_, i) => 2 + i).join(',');
     const escritas: { etapa: EtapaDeEscrita; ms: number }[] = [];
 
     const inicio = Date.now();
@@ -935,14 +935,14 @@ describe('SPEC-083/AC-014 — 300 linhas (150 convidadas), bcrypt de verdade, nu
     const { criados } = corpoDe<ImportacaoConcluidaDto>(r);
     expect(criados).toHaveLength(300);
     expect(criados.filter((c) => c.convite?.email === 'enviado')).toHaveLength(
-      150,
+      270,
     );
-    expect(criados.filter((c) => c.senhaTemporaria)).toHaveLength(150);
+    expect(criados.filter((c) => c.senhaTemporaria)).toHaveLength(30);
     expect(await contarTudo()).toEqual({
       usuarios: 300,
       alunos: 300,
       matriculas: 100,
-      convites: 150,
+      convites: 270,
     });
     expect(escritas.map((e) => e.etapa)).toEqual([
       'usuarios',
@@ -950,14 +950,14 @@ describe('SPEC-083/AC-014 — 300 linhas (150 convidadas), bcrypt de verdade, nu
       'turma_alunos',
       'convites_de_acesso',
     ]);
-    // AC-032, de quebra: 150 convidados, duas chamadas ao provedor.
-    expect(memoria.blocos.map((b) => b.length)).toEqual([100, 50]);
+    // AC-032, de quebra: 270 convidados, três chamadas ao provedor.
+    expect(memoria.blocos.map((b) => b.length)).toEqual([100, 100, 70]);
 
     // Não é asserção: é o registro que o CLI_AUDIT.md transcreve (AC-014).
     console.log(
       `AC-014 medida: ${JSON.stringify({
         linhas: 300,
-        convidadas: 150,
+        convidadas: 270,
         duracaoTotalMs: duracao,
         escritasMs: Object.fromEntries(
           escritas.map((e) => [e.etapa, Math.round(e.ms * 10) / 10]),
@@ -1201,7 +1201,7 @@ describe('SPEC-083/AC-051 — pouco prazo para escrever: conclui ou desiste inte
     let falhaRegistrada: unknown = null;
 
     const { r } = await pelaRota(linhas.join('\r\n'), {
-      convidar: '2,3,4,5',
+      convidar: '2,3,4,5,6,7,8,9,10,11',
       ganchos: {
         aoTravar: async ({ tx }) => {
           await tx.$queryRawUnsafe(
@@ -1219,7 +1219,7 @@ describe('SPEC-083/AC-051 — pouco prazo para escrever: conclui ou desiste inte
         usuarios: antes.usuarios + 40,
         alunos: antes.alunos + 40,
         matriculas: antes.matriculas + 40,
-        convites: antes.convites + 4,
+        convites: antes.convites + 10,
       });
       return;
     }

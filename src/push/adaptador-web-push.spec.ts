@@ -117,8 +117,8 @@ describe('AC-010 — o teto é do corpo CIFRADO', () => {
     // Cifra devolvendo um buffer acima do teto: o adaptador tem de parar
     // AQUI. Enviar para receber `413` gastaria uma ida ao serviço de push
     // para aprender o que já se sabia.
-    const webpush: { encrypt: jest.Mock; sendNotification: jest.Mock } =
-      jest.requireMock('web-push');
+    const webpush: { encrypt: jest.Mock } = jest.requireMock('web-push');
+    const rede = jest.spyOn(globalThis, 'fetch');
     webpush.encrypt.mockReturnValue({
       cipherText: Buffer.alloc(TETO_DO_CORPO_CIFRADO + 1),
     });
@@ -131,7 +131,8 @@ describe('AC-010 — o teto é do corpo CIFRADO', () => {
     });
 
     expect(r.tipo).toBe('falha_operacional');
-    expect(webpush.sendNotification).not.toHaveBeenCalled();
+    expect(rede).not.toHaveBeenCalled();
+    rede.mockRestore();
   });
 });
 
@@ -140,6 +141,5 @@ jest.mock('web-push', () => {
   return {
     ...real,
     encrypt: jest.fn(),
-    sendNotification: jest.fn(),
   };
 });

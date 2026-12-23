@@ -253,7 +253,10 @@ export const REPOSICAO_DO_TIMEOUT = Prisma.sql`
 
 /** As quatro tabelas que a importação escreve, na ordem em que escreve. */
 export type EtapaDeEscrita =
-  'usuarios' | 'alunos' | 'turma_alunos' | 'convites_de_acesso';
+  | 'usuarios'
+  | 'alunos'
+  | 'turma_alunos'
+  | 'convites_de_acesso';
 
 /**
  * Onde o erro nasceu. O serviço marca a etapa antes de cada instrução, como a
@@ -956,6 +959,21 @@ function convidarLinhaInvalida(linhas: readonly (string | number)[]) {
 }
 
 /**
+ * SPEC-091/I2 — quantos alunos **sem convite** um arquivo cria. Cada um custa um
+ * bcrypt, e em Workers o processador de uma requisição tem limite. Os
+ * convidados dividem um hash só (SPEC-083/D4), e por isso não contam.
+ */
+export const MAXIMO_SEM_CONVITE = 30;
+
+function alunosSemConviteDemais(quantos: number) {
+  return new BadRequestException({
+    statusCode: 400,
+    code: 'ALUNOS_SEM_CONVITE_DEMAIS',
+    message: `Este arquivo tem ${quantos} alunos sem convite por e-mail, e o limite é ${MAXIMO_SEM_CONVITE} por arquivo. Marque o convite para mais alunos ou divida a planilha. Nada foi importado.`,
+  });
+}
+
+/**
  * SPEC-038 — **importar alunos por planilha.**
  *
  * ## Dois passos, e a razão é o custo do engano (D2/D3)
@@ -1433,6 +1451,10 @@ export class ImportacaoDeAlunosService {
       throw convidarLinhaInvalida(fora);
     }
     const convidadas = new Set(pedidas);
+    const semConvite = relatorio.linhas.length - convidadas.size;
+    if (semConvite > MAXIMO_SEM_CONVITE) {
+      throw alunosSemConviteDemais(semConvite);
+    }
 
     const linhas = await this.prepararLinhas(relatorio.linhas, convidadas);
 
