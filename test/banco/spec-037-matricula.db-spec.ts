@@ -20,6 +20,7 @@
  * o `Date` do JavaScript transborda em silêncio.
  */
 import { PrismaClient, Prisma } from '@prisma/client';
+import { codigoDeRestrict } from './codigo-de-restrict';
 import { exigirBancoLocal } from './exigir-banco-local';
 import { diaNoFuturo } from './datas-relativas';
 import { limparEmpresa } from './limpar-empresa';
@@ -207,12 +208,13 @@ describe('SPEC-037 — os CHECKs e o RESTRICT', () => {
 
   it('INV-115: plano CONTRATADO não é apagado', async () => {
     await q(matriculaSql());
-    // **`23001`, e não `23503`.** `ON DELETE RESTRICT` levanta
+    // **`23001`, e não `23503`, no Postgres 18** (até o 17, `23503`: ver
+    // `codigoDeRestrict`). `ON DELETE RESTRICT` levanta
     // `restrict_violation`; `NO ACTION` é que levanta `foreign_key_violation`.
     // A diferença importa para quem for traduzir o erro numa rota: os dois
     // dizem "há filho apontando", e só um deles aparece neste caminho.
     expect(await recusadoCom(`DELETE FROM planos WHERE id='${PLANO}'`)).toBe(
-      '23001/matriculas_plano_fkey',
+      `${await codigoDeRestrict(db)}/matriculas_plano_fkey`,
     );
   });
 

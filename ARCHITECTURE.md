@@ -1263,7 +1263,8 @@ o seed o importa por caminho relativo.
   `PeopleModule` (DELTA-006 no `TARGET_ARCHITECTURE.md`; sem ciclo).
 - **Integridade** (D9): as FKs de `alunos`, `turmas` e `convites_aluno` para
   `niveis` são **compostas** `(company_id, nivel_id)`; apagar nível usado por
-  aluno ou turma é `RESTRICT` (o Postgres devolve **`23001`**, e não `23503`);
+  aluno ou turma é `RESTRICT` (o Postgres 18 devolve **`23001`**, e não `23503`;
+  até o 17 é `23503`, e o código aceita os dois — ADR-034);
   convite é `SET NULL (nivel_id)`, que o Prisma não expressa (o schema documenta).
 
 **SPEC-082 — a trava virou leitor/escritor, com prazo (2026-09-30).** Quem

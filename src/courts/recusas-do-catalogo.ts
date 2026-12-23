@@ -20,7 +20,7 @@ import { sqlstateDoErro } from './recusas-de-estoque';
  * O nome nem sempre vem (fato 8): pela API de modelo, `UNIQUE` chega como
  * `P2002` com `meta.target` (as COLUNAS), FK num `update` como `P2003`, e o
  * `DELETE` barrado por `RESTRICT` como erro desconhecido com `23001` só na
- * mensagem. Cada operação alcança **uma** recusa de negócio de cada classe
+ * mensagem no Postgres 18, e como `P2003` até o 17. Cada operação alcança **uma** recusa de negócio de cada classe
  * (conferido contra o catálogo do banco na 3ª rodada), então saber o que o
  * serviço fez basta para saber o que o banco recusou.
  *
@@ -80,7 +80,7 @@ function ehFkViolada(error: unknown): boolean {
 /**
  * Traduz a recusa do banco de uma operação do catálogo, ou relança.
  *
- * `emUso` é chamado só no `23001` de apagar tipo, para a resposta trazer a
+ * `emUso` é chamado só na recusa de apagar tipo, para a resposta trazer a
  * contagem **depois** da recusa — dentro da operação recusada não havia o
  * número certo.
  */
@@ -101,7 +101,11 @@ export async function traduzirRecusaDoCatalogo(
     throw tipoNaoEncontrado();
   }
 
-  if (operacao === 'apagar-tipo' && sqlstateDoErro(error) === '23001') {
+  // `RESTRICT`: `23001` no Postgres 18, violação de FK comum até o 17 (ADR-034).
+  if (
+    operacao === 'apagar-tipo' &&
+    (sqlstateDoErro(error) === '23001' || ehFkViolada(error))
+  ) {
     throw tipoEmUso(emUso ? await emUso() : undefined);
   }
 

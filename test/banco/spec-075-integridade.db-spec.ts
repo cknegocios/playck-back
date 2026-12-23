@@ -17,6 +17,7 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { LevelsService } from '../../src/people/levels.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
+import { codigoDeRestrict } from './codigo-de-restrict';
 import { exigirBancoLocal } from './exigir-banco-local';
 import { limparEmpresa } from './limpar-empresa';
 
@@ -196,11 +197,12 @@ describe('SPEC-075/TASK-001 — o nível, como o banco o garante', () => {
   // `ON DELETE RESTRICT`, e `foreign_key_violation` (23503) só para `NO
   // ACTION`. O comportamento é o da spec (o banco recusa, pela constraint
   // certa); o código é que estava errado nela. Registrado no CLI_AUDIT.
-  it('AC-015 — nível usado por TURMA: o banco recusa sozinho → 23001 pela turmas_nivel_fkey', async () => {
+  // ADR-034: isso vale no Postgres 18; até o 17 é `23503` (`codigoDeRestrict`).
+  it('AC-015 — nível usado por TURMA: o banco recusa sozinho → RESTRICT pela turmas_nivel_fkey', async () => {
     await q(turma(NIVEL_A));
     await recusa(
       `DELETE FROM niveis WHERE id = '${NIVEL_A}'`,
-      '23001',
+      await codigoDeRestrict(db),
       'turmas_nivel_fkey',
     );
   });
@@ -222,13 +224,13 @@ describe('SPEC-075/TASK-001 — o nível, como o banco o garante', () => {
     expect((erro as Error).message).toContain('em uso por aluno');
   });
 
-  it('AC-015 — nível usado por ALUNO: o banco recusa sozinho → 23001 pela alunos_nivel_fkey', async () => {
+  it('AC-015 — nível usado por ALUNO: o banco recusa sozinho → RESTRICT pela alunos_nivel_fkey', async () => {
     await q(
       `UPDATE alunos SET nivel_id = '${NIVEL_A}' WHERE id = '${ALUNO_A}'`,
     );
     await recusa(
       `DELETE FROM niveis WHERE id = '${NIVEL_A}'`,
-      '23001',
+      await codigoDeRestrict(db),
       'alunos_nivel_fkey',
     );
   });

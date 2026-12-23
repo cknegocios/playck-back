@@ -19,6 +19,7 @@
  * o modelo Prisma expôs na 4ª rodada).
  */
 import { PrismaClient } from '@prisma/client';
+import { codigoDeRestrict } from './codigo-de-restrict';
 import { exigirBancoLocal } from './exigir-banco-local';
 import { comAcao } from './acao-com-efeito';
 import { diaNoFuturo } from './datas-relativas';
@@ -592,7 +593,7 @@ describe('SPEC-077/AC-011 — as FKs do ledger recusam, pelo nome (033 INV-073/0
    * A recusa, e só ela: o SQLSTATE e o nome da constraint na mensagem.
    *
    * `23503` para o `INSERT` com a perna errada; **`23001` para apagar o
-   * autor** — é o código de `RESTRICT`, que o Postgres distingue do `NO
+   * autor no Postgres 18** (`23503` até o 17, ver `codigoDeRestrict`) — é o código de `RESTRICT`, que o Postgres distingue do `NO
    * ACTION` (esse daria `23503`). Medido, não suposto: a primeira versão deste
    * teste esperava `23503` nos quatro, e o autor respondeu `23001`.
    */
@@ -688,7 +689,7 @@ describe('SPEC-077/AC-011 — as FKs do ledger recusam, pelo nome (033 INV-073/0
   it('INV-073: apagar o autor que só tem movimento é recusado (FK `RESTRICT`)', async () => {
     const msg = await recusa(
       () => q(`DELETE FROM usuarios WHERE id = '${UAUTOR}'`),
-      '23001',
+      await codigoDeRestrict(db),
     );
     expect(msg).toContain('movimentos_de_credito_autor_id_fkey');
     await semAConstraint(

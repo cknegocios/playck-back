@@ -32,6 +32,7 @@
  * PNG do badge na SPEC-063 — **o artefato entregue, nao a intencao do autor.**
  */
 import { PrismaClient } from '@prisma/client';
+import { codigoDeRestrict } from './codigo-de-restrict';
 import { exigirBancoLocal } from './exigir-banco-local';
 import { limparEmpresa } from './limpar-empresa';
 import { comNivelDaFixture, primeiroNivelSql } from './nivel-da-fixture';
@@ -587,12 +588,13 @@ describe('SPEC-064/TASK-001 — a fila, como o banco a garante', () => {
     // TASK-004, que escreve `motivo_fim`. Fila que some sem motivo e fila que
     // ninguem consegue auditar depois.
     //
-    // **23001, e nao 23503**: RESTRICT violado no pai devolve
+    // **23001, e nao 23503, no Postgres 18** (ate o 17 e 23503: ver
+    // `codigoDeRestrict`): RESTRICT violado no pai devolve
     // `restrict_violation`; o 23503 e do INSERT que aponta para o que nao
     // existe. Sao os dois lados da mesma FK, com codigos diferentes.
     await recusa(
       `DELETE FROM turmas WHERE id = '${TURMA_A_LIVRE}'`,
-      '23001',
+      await codigoDeRestrict(db),
       'fila_turma_fkey',
     );
   });
