@@ -85,6 +85,8 @@ describe('SPEC-091/D3 — o erro do conector volta ao formato do motor nativo', 
     [doConector({ kind: 'SocketTimeout' }), 'P1008'],
     [doConector({ kind: 'ConnectionClosed' }), 'P1017'],
     [doConector({ kind: 'postgres', originalCode: '58000' }), 'P2024'],
+    [doConector({ kind: 'postgres', originalCode: '57P01' }), 'P1017'],
+    [doConector({ kind: 'postgres', originalCode: '57P03' }), 'P1001'],
     [
       doConector({ kind: 'TooManyConnections', originalCode: '53300' }),
       'P2024',
@@ -98,6 +100,14 @@ describe('SPEC-091/D3 — o erro do conector volta ao formato do motor nativo', 
       });
     }
     expect(CODIGOS_DE_INFRA.has(codigo)).toBe(true);
+  });
+
+  it('57014 (prazo da instrução) continua sendo regra', () => {
+    const erro = traduzirErroDoConector(
+      doConector({ kind: 'postgres', originalCode: '57014', message: 'x' }),
+      false,
+    );
+    expect(sqlstateDoErro(erro)).toBe('57014');
   });
 
   it('erro com código próprio não é julgado pelo texto', () => {

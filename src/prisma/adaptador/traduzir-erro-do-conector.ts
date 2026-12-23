@@ -45,6 +45,16 @@ const DE_INFRA: Record<string, string> = {
   ConnectionClosed: 'P1017',
   '53300': 'P2024',
   '58000': 'P2024',
+  // O próprio Postgres avisando que caiu ou está subindo, e a classe 08 (falha
+  // de conexão). Não a classe 57 inteira: `57014` é prazo, e é regra.
+  '57P01': 'P1017',
+  '57P02': 'P1017',
+  '08000': 'P1017',
+  '08003': 'P1017',
+  '08006': 'P1017',
+  '57P03': 'P1001',
+  '08001': 'P1001',
+  '08004': 'P1001',
 };
 
 function causaDe(erro: unknown): Causa | undefined {
