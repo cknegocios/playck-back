@@ -1,0 +1,140 @@
+// SPEC-091 — o que só o Worker inteiro prova. Roda no CI, contra dois `workerd`
+// (duas máquinas) e um Postgres descartável.
+import { createRequire } from 'node:module';
+const { PrismaClient } = createRequire(import.meta.url)(
+  '../node_modules/@prisma/client',
+);
+
+const [A, B] = ['http://127.0.0.1:8787', 'http://127.0.0.1:8788'];
+const SEGREDO = process.env.SEGREDO_DAS_TAREFAS;
+const db = new PrismaClient();
+let falhas = 0;
+const conferir = (nome, ok, detalhe = '') => {
+  if (!ok) falhas++;
+  console.log(`${ok ? 'OK    ' : 'FALHOU'} ${nome} ${detalhe}`);
+};
+const status = async (url, opcoes) => {
+  const r = await fetch(url, opcoes);
+  return { status: r.status, corpo: await r.text() };
+};
+const postar = (base, rota, corpo, headers = {}) =>
+  status(`${base}/api/v1${rota}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(corpo),
+  });
+
+const vivo = await status(`${A}/api/v1`);
+conferir('a API responde', vivo.status === 200, `status=${vivo.status}`);
+const docs = await status(`${A}/api/docs`);
+conferir('a documentação não é servida', docs.status === 404);
+
+// --- Tarefas ---------------------------------------------------------------
+const inexistente = await status(`${A}/__interno/tarefas/nada`, {
+  method: 'POST',
+});
+const semSegredo = await status(`${A}/__interno/tarefas/envio-de-push`, {
+  method: 'POST',
+  headers: { 'x-segredo-das-tarefas': 'x'.repeat(64) },
+});
+conferir(
+  'tarefa com segredo errado é igual a endereço que não existe',
+  semSegredo.status === 404 &&
+    semSegredo.corpo.replace('envio-de-push', 'nada') === inexistente.corpo,
+  `${semSegredo.status} ${semSegredo.corpo.slice(0, 90)}`,
+);
+// O 204 da presença prova só a rota, o segredo e a conferência da credencial: o
+// banco do CI usa superusuário, e com ele a tarefa se recusa a fechar chamadas.
+// O fechamento em si é provado pela suíte de banco com o mesmo conector.
+await Promise.all(
+  [
+    'envio-de-push',
+    'fila-de-espera',
+    'pre-reserva',
+    'exclusao-de-arquivos',
+    'presenca-automatica',
+    'purga-de-avisos',
+  ].map(async (nome) => {
+    const r = await status(`${A}/__interno/tarefas/${nome}`, {
+      method: 'POST',
+      headers: { 'x-segredo-das-tarefas': SEGREDO },
+    });
+    conferir(`tarefa ${nome}`, r.status === 204, `status=${r.status}`);
+  }),
+);
+
+// --- Limite de login ---------------------------------------------------------
+const tentar = (i, ip) =>
+  postar(
+    i % 2 ? A : B,
+    '/auth/login',
+    { email: 'ninguem@teste.local', senha: 'senha-ficticia' },
+    // O cliente inventa um IP por tentativa no cabeçalho da DigitalOcean.
+    {
+      'cf-connecting-ip': ip,
+      'do-connecting-ip': `9.9.9.${i}`,
+      'x-forwarded-for': `8.8.8.${i}`,
+    },
+  );
+const estados = (
+  await Promise.all(
+    Array.from({ length: 16 }, (_, i) => tentar(i, '203.0.113.7')),
+  )
+).map((r) => r.status);
+const quantos = (s) => estados.filter((e) => e === s).length;
+conferir(
+  '16 logins de um IP em 2 máquinas, com IP forjado: 10 passam e 6 são barrados',
+  quantos(401) === 10 && quantos(429) === 6,
+  JSON.stringify(estados),
+);
+const outro = await tentar(1, '203.0.113.8');
+conferir(
+  'outro visitante não é afetado',
+  outro.status === 401,
+  `status=${outro.status}`,
+);
+
+// --- Trabalho depois da resposta --------------------------------------------
+const email = process.env.EMAIL_DA_PROVA;
+const antes = await db.pedidoDeRedefinicao.count({ where: { email } });
+const pedido = await postar(
+  A,
+  '/auth/esqueci-senha',
+  { email },
+  { 'cf-connecting-ip': '203.0.113.9' },
+);
+let depois = antes;
+for (let i = 0; i < 20 && depois === antes; i++) {
+  await new Promise((r) => setTimeout(r, 250));
+  depois = await db.pedidoDeRedefinicao.count({ where: { email } });
+}
+conferir(
+  '"esqueci minha senha" termina depois de responder',
+  pedido.status === 202 && depois === antes + 1,
+  `status=${pedido.status} pedidos=${antes}->${depois}`,
+);
+
+// --- Cron, de ponta a ponta ----------------------------------------------------
+const cron = await status(`${A}/cdn-cgi/handler/scheduled?cron=*+*+*+*+*`);
+conferir(
+  'o cron chama as tarefas pelo próprio Worker',
+  cron.status === 200 && !/exception/i.test(cron.corpo),
+  `${cron.status} ${cron.corpo.slice(0, 120)}`,
+);
+
+// --- Configuração de produção incompleta --------------------------------------
+const recusas = [];
+for (let i = 0; i < 2; i++) {
+  const r = await status('http://127.0.0.1:8789/api/v1', {
+    signal: AbortSignal.timeout(30_000),
+  }).catch((e) => ({ status: e.name }));
+  recusas.push(r.status);
+}
+conferir(
+  'produção sem e-mail configurado recusa subir, e responde em vez de travar',
+  recusas.every((s) => s === 500),
+  JSON.stringify(recusas),
+);
+
+await db.$disconnect();
+process.exit(falhas ? 1 : 0);

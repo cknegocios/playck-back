@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VarredorDaFilaService } from './varredor-da-fila.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 /**
  * D8 — 1 min. **É daqui que sai a LIM-064b**, que deixa de ser prosa:
@@ -60,7 +61,7 @@ export class AgendadorDaFila implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(

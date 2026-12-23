@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VarredorDaPreReservaService } from './varredor-da-pre-reserva.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 /** SPEC-074/D7 — de onde sai a LIM-074b: o aviso demora um ciclo. */
 export const INTERVALO_DA_PRE_RESERVA_MS = 60 * 1000;
@@ -44,7 +45,7 @@ export class AgendadorDaPreReserva implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(
