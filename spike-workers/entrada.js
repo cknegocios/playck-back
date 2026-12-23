@@ -16,7 +16,23 @@ async function iniciar() {
   await app.listen(PORTA);
 }
 
+const urlDoBanco = (env) => env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
+
 async function sondas(caminho, env) {
+  if (caminho === '/__spike/onde') {
+    const rastro = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text();
+    const t0 = Date.now();
+    const banco = await fabricaPg(urlDoBanco(env), 1).connect();
+    const idas = [];
+    try {
+      for (let i = 0; i < 12; i++) {
+        const t = Date.now();
+        await banco.queryRaw({ sql: 'SELECT 1 AS um', args: [], argTypes: [] });
+        idas.push(Date.now() - t);
+      }
+    } finally { await banco.dispose(); }
+    return { ok: true, cidade: /colo=(\w+)/.exec(rastro)?.[1], pais: /loc=(\w+)/.exec(rastro)?.[1], conectar: idas[0], idas: idas.slice(1), total: Date.now() - t0 };
+  }
   if (caminho === '/__spike/gc') {
     if (typeof globalThis.gc !== 'function') return { ok: false };
     for (let i = 0; i < 3; i++) globalThis.gc();
@@ -50,12 +66,14 @@ async function sondas(caminho, env) {
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    // Publicado, o teste só atende quem tem a chave desta rodada.
+    if (env.CHAVE_DO_TESTE && request.headers.get('x-chave-do-teste') !== env.CHAVE_DO_TESTE) return new Response(null, { status: 404 });
     try {
       if (pathname.startsWith('/__spike/')) return Response.json(await sondas(pathname, env));
     } catch (e) {
       return Response.json({ ok: false, erro: String(e?.stack ?? e) }, { status: 500 });
     }
-    const pedido = { fabrica: fabricaPg(env.DATABASE_URL, 5) };
+    const pedido = { fabrica: fabricaPg(urlDoBanco(env), 5) };
     // O limite por IP fica para o desenho final; aqui cada pedido é um visitante.
     const cabecalhos = new Headers(request.headers);
     cabecalhos.set('do-connecting-ip', Array.from(crypto.getRandomValues(new Uint8Array(3))).reduce((a, n) => `${a}.${n}`, '10'));
