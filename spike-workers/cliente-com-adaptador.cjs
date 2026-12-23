@@ -1,12 +1,39 @@
 const { PrismaPg } = require('@prisma/adapter-pg');
 const criarTradutor = require('./traduzir-erro.cjs');
 
-function fabricaPg(url, max) {
+/**
+ * COMMIT recusado (constraint DEFERRED) não chega ao commit() do conector, e é
+ * ele quem devolve a conexão ao pool. Sem isto ela fica presa para sempre.
+ */
+function devolverSeRecusar(tx) {
+  let devolvida = false;
+  const umaVez = (f) => async () => { if (!devolvida) { devolvida = true; await f(); } };
+  tx.commit = umaVez(tx.commit.bind(tx));
+  tx.rollback = umaVez(tx.rollback.bind(tx));
+  const executar = tx.executeRaw.bind(tx);
+  tx.executeRaw = async (q) => {
+    try { return await executar(q); } catch (e) {
+      if (/^(COMMIT|ROLLBACK)$/.test(q.sql)) await tx.rollback();
+      throw e;
+    }
+  };
+  return tx;
+}
+
+function fabricaPg(url, max, espera = 10_000) {
   const u = new URL(url);
   const schema = u.searchParams.get('schema') ?? 'public';
   const limite = Number(u.searchParams.get('connection_limit')) || max;
   for (const p of ['schema', 'connection_limit', 'pool_timeout']) u.searchParams.delete(p);
-  return new PrismaPg({ connectionString: u.toString(), max: limite }, { schema });
+  const pg = new PrismaPg({ connectionString: u.toString(), max: limite, connectionTimeoutMillis: espera }, { schema });
+  const conectar = pg.connect.bind(pg);
+  pg.connect = async () => {
+    const a = await conectar();
+    const iniciar = a.startTransaction.bind(a);
+    a.startTransaction = async (n) => devolverSeRecusar(await iniciar(n));
+    return a;
+  };
+  return pg;
 }
 
 /** Um PrismaClient só; a conexão é a da requisição corrente, aberta no 1º uso. */
@@ -42,9 +69,10 @@ function criarCliente(real, fabrica, opcoes = {}) {
   });
   // Alvo vazio: o cliente estendido congela `$on`, e Proxy sobre ele não pode trocá-lo.
   const alvo = estendido;
-  return new Proxy({}, {
+  return new Proxy(Object.create(null), {
     has: (_, nome) => nome in alvo,
-    get(_, nome) {
+    get(proprio, nome) {
+      if (nome in proprio) return proprio[nome]; // o que um teste trocou
       if (nome === '$on') return base.$on.bind(base);
       const v = Reflect.get(alvo, nome);
       if (nome === '$transaction') {

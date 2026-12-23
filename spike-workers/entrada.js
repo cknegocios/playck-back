@@ -55,7 +55,7 @@ export default {
     const cabecalhos = new Headers(request.headers);
     cabecalhos.set('do-connecting-ip', Array.from(crypto.getRandomValues(new Uint8Array(3))).reduce((a, n) => `${a}.${n}`, '10'));
     request = new Request(request, { headers: cabecalhos });
-    return contexto.run(pedido, async () => {
+    const resposta = contexto.run(pedido, async () => {
       try {
         if (!pronto) {
           pronto = iniciar();
@@ -73,5 +73,7 @@ export default {
         if (pedido.adaptador) ctx.waitUntil(pedido.adaptador.then((a) => a.dispose()));
       }
     });
+    ctx.waitUntil(resposta); // quem fecha o app no meio não cancela o que já começou
+    return resposta;
   },
 };

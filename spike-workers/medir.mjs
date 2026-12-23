@@ -45,6 +45,24 @@ if (process.argv[2] === 'carga') {
     await heap(`carga ${rodada} (700 pedidos com banco, ${Math.round(performance.now() - t)}ms)`);
   }
   console.log('HEAP estados', JSON.stringify(estados));
+  const entrar = () => fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@playck-qa.demo', senha: process.env.SEED_ADMIN_SENHA }) });
+  const { accessToken } = await (await entrar()).json();
+  const hoje = new Date().toISOString().slice(0, 10);
+  const telas = ['agenda', `agenda/semana?inicio=${hoje}`, `agenda/${hoje}`, 'students', 'students/exportar', 'classes', 'courts', 'teachers', 'bookings', 'levels'];
+  const vistos = {};
+  for (const rodada of [1, 2, 3]) {
+    const t = performance.now(); let n = 0;
+    await Promise.all(Array.from({ length: 10 }, async () => {
+      while (n < 600) {
+        const i = n++; const tela = i % 60 === 0 ? 'login certo' : telas[i % telas.length];
+        const r = i % 60 === 0 ? await entrar() : await fetch(`${base}/api/v1/${tela}`, { headers: { authorization: `Bearer ${accessToken}` } });
+        const b = (await r.arrayBuffer()).byteLength; const c = `${tela} ${r.status}`;
+        vistos[c] = Math.max(vistos[c] ?? 0, b);
+      }
+    }));
+    await heap(`logado ${rodada} (600 telas de gestor, ${Math.round(performance.now() - t)}ms)`);
+  }
+  console.log('HEAP telas (maior resposta em bytes)', JSON.stringify(vistos));
   process.exit(0);
 }
 await medir('primeira requisicao (sobe o Nest)', '/api/v1', (r) => r.status < 500);

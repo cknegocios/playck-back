@@ -68,14 +68,18 @@ jobs:
         if: always()
         working-directory: spike-workers
         run: |
+          (cd .. && pnpm exec ts-node prisma/seed.ts) && node popular.cjs
           node medir.mjs carga || true
           ps -eo rss,args --sort=-rss | grep '[w]orkerd' | head -4 | cut -c1-90
           grep -vE '^\[wrangler:info\]|^$' w1.log | tail -60 | cut -c1-400
+        env:
+          SEED_ADMIN_SENHA: senha-ficticia-do-ci
+          SEED_SUPER_ADMIN_SENHA: senha-ficticia-do-ci
 
   banco:
     name: banco ${{ matrix.conector }} ${{ matrix.parte }}/3
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

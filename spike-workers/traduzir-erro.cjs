@@ -10,6 +10,10 @@ module.exports = function criarTradutor(Prisma) {
   }
 
   return function traduzir(erro, cru) {
+    // Fila do pool estourada: na engine nativa é P2024, e vira 503.
+    if (/timeout exceeded when trying to connect|Failed to acquire a connection from the pool/.test(erro?.message ?? '')) {
+      return new Prisma.PrismaClientKnownRequestError('Timed out fetching a new connection from the connection pool.', { code: 'P2024', clientVersion: versao });
+    }
     const causa = causaDe(erro);
     if (!causa) return erro;
     if (erro.meta?.driverAdapterError) {
