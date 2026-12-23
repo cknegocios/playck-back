@@ -16,13 +16,17 @@ async function iniciar() {
   await app.listen(PORTA);
 }
 
-const urlDoBanco = (env) => env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
+// CAMINHOS (JSON em segredo) liga o Worker ao banco sem o Hyperdrive.
+function urlDoBanco(env, via = env.VIA) {
+  if (via && via !== 'hyperdrive') return JSON.parse(env.CAMINHOS)[via];
+  return env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
+}
 
-async function sondas(caminho, env) {
+async function sondas(caminho, env, via) {
   if (caminho === '/__spike/onde') {
     const rastro = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text();
     const t0 = Date.now();
-    const banco = await fabricaPg(urlDoBanco(env), 1).connect();
+    const banco = await fabricaPg(urlDoBanco(env, via), 1).connect();
     const idas = [];
     try {
       for (let i = 0; i < 12; i++) {
@@ -31,7 +35,7 @@ async function sondas(caminho, env) {
         idas.push(Date.now() - t);
       }
     } finally { await banco.dispose(); }
-    return { ok: true, cidade: /colo=(\w+)/.exec(rastro)?.[1], pais: /loc=(\w+)/.exec(rastro)?.[1], conectar: idas[0], idas: idas.slice(1), total: Date.now() - t0 };
+    return { ok: true, via, cidade: /colo=(\w+)/.exec(rastro)?.[1], pais: /loc=(\w+)/.exec(rastro)?.[1], conectar: idas[0], idas: idas.slice(1), total: Date.now() - t0 };
   }
   if (caminho === '/__spike/gc') {
     if (typeof globalThis.gc !== 'function') return { ok: false };
@@ -65,11 +69,11 @@ async function sondas(caminho, env) {
 
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     // Publicado, o teste só atende quem tem a chave desta rodada.
     if (env.CHAVE_DO_TESTE && request.headers.get('x-chave-do-teste') !== env.CHAVE_DO_TESTE) return new Response(null, { status: 404 });
     try {
-      if (pathname.startsWith('/__spike/')) return Response.json(await sondas(pathname, env));
+      if (pathname.startsWith('/__spike/')) return Response.json(await sondas(pathname, env, searchParams.get('via') ?? undefined));
     } catch (e) {
       return Response.json({ ok: false, erro: String(e?.stack ?? e) }, { status: 500 });
     }
