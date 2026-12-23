@@ -15,7 +15,6 @@ import type {
  * mora aqui vira passagem direta.
  */
 interface Requisicao {
-  id: number;
   fabrica: SqlDriverAdapterFactory;
   banco?: Promise<SqlDriverAdapter>;
   pendentes: Set<Promise<unknown>>;
@@ -25,7 +24,6 @@ interface Requisicao {
 export const TETO_PARA_FECHAR_MS = 5_000;
 
 const contexto = new AsyncLocalStorage<Requisicao>();
-let ultima = 0;
 
 /** A conexão desta requisição, aberta no primeiro uso. */
 export function bancoDaRequisicao(): Promise<SqlDriverAdapter> {
@@ -36,9 +34,9 @@ export function bancoDaRequisicao(): Promise<SqlDriverAdapter> {
   return (requisicao.banco ??= requisicao.fabrica.connect());
 }
 
-/** O número desta requisição no processo; fora de uma, `undefined`. */
-export function idDaRequisicao(): number | undefined {
-  return contexto.getStore()?.id;
+/** Identidade desta requisição, para guardar algo só dela; fora, `undefined`. */
+export function requisicaoAtual(): object | undefined {
+  return contexto.getStore();
 }
 
 /**
@@ -61,7 +59,6 @@ export function executarNaRequisicao<T>(
   atender: () => Promise<T>,
 ): { resposta: Promise<T>; fim: Promise<void> } {
   const requisicao: Requisicao = {
-    id: ++ultima,
     fabrica,
     pendentes: new Set(),
   };
