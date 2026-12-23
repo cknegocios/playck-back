@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts", "cjs"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": ".db-spec.ts$",
+  "testPathIgnorePatterns": ["/node_modules/", "spec-086-ordem-da-trava"],
+  "transform": {
+    "^.+\\.(t|j)s$": ["ts-jest", { "diagnostics": false }]
+  },
+  "moduleNameMapper": {
+    "^@prisma/client$": "<rootDir>/adaptador/prisma-client-com-conector.cjs"
+  }
+}
