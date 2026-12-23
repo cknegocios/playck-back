@@ -52,13 +52,13 @@ async function vivo() {
 }
 const linha = (u) => `js=${mb(u.usedSize)} reservado=${mb(u.totalSize)} embutido=${mb(u.embedderHeapUsedSize)} buffers=${mb(u.backingStorageSize)} MB`;
 
-async function rodar(teto) {
+async function rodar(teto, ajudar) {
   escrever(teto);
   const p = spawn('node_modules/.bin/workerd', ['serve', 'memoria.capnp', '--inspector-addr=127.0.0.1:9240'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let saida = ''; let morto = null;
   p.stdout.on('data', (d) => (saida += d)); p.stderr.on('data', (d) => (saida += d));
   const fim = new Promise((ok) => p.on('exit', (c, s) => { morto = s ?? c; ok(); }));
-  const nome = teto ? `teto ${teto}MB` : 'sem teto';
+  const nome = `${teto ? `teto ${teto}MB` : 'sem teto'}${ajudar ? '' : ', sem limpeza forcada'}`;
   const vistos = {}; const vivos = []; let erros = 0; let ms = 0;
   try {
     let subiu = false;
@@ -69,7 +69,7 @@ async function rodar(teto) {
     if (!chaves) { chaves = []; for (let g = 0; g < 30; g++) chaves.push((await (await entrar(g)).json()).accessToken); }
     for (const simultaneos of [10, 30]) {
       const t = performance.now(); let n = 0; let correndo = true;
-      const olheiro = (async () => { while (correndo && morto === null) { try { vivos.push([simultaneos, (await vivo()).usedSize]); } catch { /* medida perdida */ } await dormir(300); } })();
+      const olheiro = (async () => { while (ajudar && correndo && morto === null) { try { vivos.push([simultaneos, (await vivo()).usedSize]); } catch { /* medida perdida */ } await dormir(300); } })();
       await Promise.all(Array.from({ length: simultaneos }, async () => {
         while (n < 1200 && morto === null) {
           const i = n++; const login = i % 60 === 0; const tela = login ? 'login' : telas[i % telas.length];
@@ -80,6 +80,7 @@ async function rodar(teto) {
         }
       }));
       ms += Math.round(performance.now() - t); correndo = false; await olheiro;
+      if (!ajudar) { const u = morto === null ? await v8() : {}; console.log(`MEM ${nome}: ${simultaneos} ao mesmo tempo, sem limpar: ${linha(u)}`); continue; }
       const pico = vivos.filter(([s]) => s === simultaneos).map(([, v]) => v);
       console.log(`MEM ${nome}: ${simultaneos} pessoas ao mesmo tempo, vivo no pico=${mb(Math.max(0, ...pico))}MB em ${pico.length} amostras`);
     }
@@ -90,4 +91,5 @@ async function rodar(teto) {
   if (morto === null) p.kill('SIGKILL');
   await fim;
 }
-for (const teto of [0, 96, 80, 64, 48, 32]) { await rodar(teto); await dormir(500); }
+// 8 e 16 são o controle: têm de morrer, senão o teto não está valendo.
+for (const [teto, ajudar] of [[0, true], [0, false], [64, false], [48, false], [32, false], [16, false], [8, false]]) { await rodar(teto, ajudar); await dormir(500); }
