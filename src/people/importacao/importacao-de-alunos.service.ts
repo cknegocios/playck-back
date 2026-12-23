@@ -253,10 +253,7 @@ export const REPOSICAO_DO_TIMEOUT = Prisma.sql`
 
 /** As quatro tabelas que a importação escreve, na ordem em que escreve. */
 export type EtapaDeEscrita =
-  | 'usuarios'
-  | 'alunos'
-  | 'turma_alunos'
-  | 'convites_de_acesso';
+  'usuarios' | 'alunos' | 'turma_alunos' | 'convites_de_acesso';
 
 /**
  * Onde o erro nasceu. O serviço marca a etapa antes de cada instrução, como a
