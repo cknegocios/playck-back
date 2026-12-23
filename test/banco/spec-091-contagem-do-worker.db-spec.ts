@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
   ContagemDoWorker,
   MAXIMO_DE_CHAVES,
@@ -55,8 +55,8 @@ describe('SPEC-091 — a contagem dos limites no Worker', () => {
 
   it('bloqueado não renova o bloqueio; vencido, recomeça do zero', async () => {
     const chave = nova();
-    const m = maquina();
-    const tentar = () => m.increment(chave, 900_000, 2, 900_000, 't');
+    // Máquina nova a cada vez: a que bloqueou lembra, e não olha o banco.
+    const tentar = () => maquina().increment(chave, 900_000, 2, 900_000, 't');
     await tentar();
     await tentar();
     expect((await tentar()).isBlocked).toBe(true);
@@ -70,8 +70,7 @@ describe('SPEC-091 — a contagem dos limites no Worker', () => {
 
   it('a janela desliza: só as tentativas vencidas deixam de contar', async () => {
     const chave = nova();
-    const m = maquina();
-    const tentar = () => m.increment(chave, 900_000, 3, 900_000, 't');
+    const tentar = () => maquina().increment(chave, 900_000, 3, 900_000, 't');
     await tentar();
     await envelhecer(chave, 600);
     await tentar();
@@ -80,6 +79,40 @@ describe('SPEC-091 — a contagem dos limites no Worker', () => {
     // Saiu a primeira; ficaram duas, e esta é a terceira.
     expect(await tentar()).toMatchObject({ isBlocked: false, totalHits: 3 });
     expect((await tentar()).isBlocked).toBe(true);
+  });
+
+  it('depois de bloqueada, a máquina recusa sem voltar ao banco', async () => {
+    const chave = nova();
+    const consultar = jest.spyOn(prisma, '$queryRaw');
+    const m = maquina();
+    const tentar = () => m.increment(chave, 900_000, 1, 900_000, 't');
+    await tentar();
+    await tentar();
+    const antes = consultar.mock.calls.length;
+    for (let i = 0; i < 20; i++) {
+      expect((await tentar()).isBlocked).toBe(true);
+    }
+    expect(antes).toBe(2);
+    expect(consultar.mock.calls.length).toBe(antes);
+    consultar.mockRestore();
+  });
+
+  it('banco fora: recusa com 503, e nunca libera', async () => {
+    const semBanco = {
+      $queryRaw: () =>
+        Promise.reject(
+          new Prisma.PrismaClientKnownRequestError('x', {
+            code: 'P2024',
+            clientVersion: 'teste',
+          }),
+        ),
+    } as unknown as PrismaService;
+    await expect(
+      new ContagemDoWorker(semBanco).increment('c', 900_000, 10, 900_000, 't'),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'SERVIDOR_OCUPADO' },
+    });
   });
 
   it('chave vencida de outra pessoa é apagada por quem conta', async () => {

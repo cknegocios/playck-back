@@ -1,6 +1,10 @@
-import { Logger } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { ThrottlerStorage } from '@nestjs/throttler';
+import {
+  CODIGOS_DE_INFRA,
+  MENSAGEM_SERVIDOR_OCUPADO,
+} from '../erros/erro-transitorio';
 import { emSegundoPlano } from '../../prisma/adaptador/contexto-da-requisicao';
 import type { PrismaService } from '../../prisma/prisma.service';
 
@@ -35,6 +39,8 @@ interface Registro {
  */
 export class ContagemDoWorker implements ThrottlerStorage {
   private readonly memoria = new Map<string, Registro>();
+  /** Até quando cada chave está bloqueada, já dito pelo banco. */
+  private readonly bloqueios = new Map<string, number>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -96,11 +102,33 @@ export class ContagemDoWorker implements ThrottlerStorage {
     limite: number,
     bloqueio: number,
   ): Promise<Contagem> {
+    // Quem já está bloqueado não volta ao banco: senão, o limite que contém o
+    // abuso faria cada tentativa recusada esperar a trava e gravar.
+    const falta = (this.bloqueios.get(chave) ?? 0) - Date.now();
+    if (falta > 0) return contagem(limite + 1, falta, falta);
+    this.bloqueios.delete(chave);
+
+    const linha = await this.contarNoBanco(chave, ttl, limite, bloqueio);
+    if (linha.bloqueio > 0) {
+      this.bloqueios.set(chave, Date.now() + linha.bloqueio);
+      if (this.bloqueios.size > MAXIMO_DE_CHAVES) {
+        const [maisAntiga] = this.bloqueios.keys();
+        this.bloqueios.delete(maisAntiga);
+      }
+    }
+    emSegundoPlano(this.apagarVencidas());
+    return contagem(linha.total, linha.expira, linha.bloqueio);
+  }
+
+  private async contarNoBanco(
+    chave: string,
+    ttl: number,
+    limite: number,
+    bloqueio: number,
+  ): Promise<{ total: number; expira: number; bloqueio: number }> {
     const ms = (valor: number) =>
       Prisma.sql`${valor}::float8 * interval '1 millisecond'`;
-    const [linha] = await this.prisma.$queryRaw<
-      { total: number; expira: number; bloqueio: number }[]
-    >(Prisma.sql`
+    const instrucao = Prisma.sql`
       WITH relogio AS MATERIALIZED (SELECT clock_timestamp() AS agora),
       gravada AS (
         INSERT INTO limites_de_tentativa AS l (chave, tentativas, bloqueado_ate, expira_em)
@@ -132,9 +160,30 @@ export class ContagemDoWorker implements ThrottlerStorage {
         (extract(epoch FROM g.tentativas[1] + ${ms(ttl)} - r.agora) * 1000)::float8 AS expira,
         coalesce(extract(epoch FROM g.bloqueado_ate - r.agora) * 1000, 0)::float8 AS bloqueio
       FROM gravada g, relogio r
-    `);
-    emSegundoPlano(this.apagarVencidas());
-    return contagem(linha.total, linha.expira, linha.bloqueio);
+    `;
+    try {
+      const [linha] =
+        await this.prisma.$queryRaw<
+          { total: number; expira: number; bloqueio: number }[]
+        >(instrucao);
+      return linha;
+    } catch (erro) {
+      // Sem contar, recusa: liberar aqui daria tentativas de graça.
+      if (
+        erro instanceof Prisma.PrismaClientKnownRequestError &&
+        CODIGOS_DE_INFRA.has(erro.code)
+      ) {
+        throw new ServiceUnavailableException(
+          {
+            statusCode: 503,
+            code: 'SERVIDOR_OCUPADO',
+            message: MENSAGEM_SERVIDOR_OCUPADO,
+          },
+          { cause: erro },
+        );
+      }
+      throw erro;
+    }
   }
 
   /**
