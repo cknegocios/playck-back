@@ -1,10 +1,10 @@
 // SPIKE (ADR-034): o Back real, compilado por `nest build`, dentro do workerd.
 import { handleAsNodeRequest } from 'cloudflare:node';
-import criarCliente from './cliente-com-adaptador.cjs';
+import { fabricaPg } from './cliente-com-adaptador.cjs';
 import bcrypt from 'bcryptjs';
 import webpush from 'web-push';
 import { AwsClient } from 'aws4fetch';
-import shim from './prisma-shim.cjs';
+import './prisma-shim.cjs';
 import { criarAppDeProducao } from '../dist/common/validation/configurar-app.js';
 
 const PORTA = 8080;
@@ -50,12 +50,12 @@ export default {
     } catch (e) {
       return Response.json({ ok: false, erro: String(e?.stack ?? e) }, { status: 500 });
     }
-    const prisma = criarCliente(shim.__real, env.DATABASE_URL, 5);
+    const pedido = { fabrica: fabricaPg(env.DATABASE_URL, 5) };
     // O limite por IP fica para o desenho final; aqui cada pedido é um visitante.
     const cabecalhos = new Headers(request.headers);
     cabecalhos.set('do-connecting-ip', Array.from(crypto.getRandomValues(new Uint8Array(3))).reduce((a, n) => `${a}.${n}`, '10'));
     request = new Request(request, { headers: cabecalhos });
-    return contexto.run({ prisma }, async () => {
+    return contexto.run(pedido, async () => {
       try {
         if (!pronto) {
           pronto = iniciar();
@@ -70,7 +70,7 @@ export default {
         console.error('SPIKE_ERRO', e?.stack ?? e);
         return Response.json({ spikeErro: String(e?.stack ?? e) }, { status: 599 });
       } finally {
-        ctx.waitUntil(prisma.$disconnect());
+        if (pedido.adaptador) ctx.waitUntil(pedido.adaptador.then((a) => a.dispose()));
       }
     });
   },

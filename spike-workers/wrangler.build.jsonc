@@ -6,9 +6,8 @@
   "alias": {
     "@prisma/client": "./prisma-shim.cjs",
     "bcrypt": "bcryptjs",
-    // O CJS do SDK v3 mistura o runtime de Node com o núcleo de navegador.
-    "@aws-sdk/client-s3": "../node_modules/@aws-sdk/client-s3/dist-es/index.js",
-    "@aws-sdk/s3-request-presigner": "../node_modules/@aws-sdk/s3-request-presigner/dist-es/index.js",
+    "@aws-sdk/client-s3": "./stubs/aws.cjs",
+    "@aws-sdk/s3-request-presigner": "./stubs/aws.cjs",
     "@nestjs/microservices": "./stubs/vazio.cjs",
     "@nestjs/microservices/microservices-module": "./stubs/vazio.cjs",
     "@nestjs/websockets/socket-module": "./stubs/vazio.cjs",
