@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TickDeEnvioService } from './tick-de-envio.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 /** Um minuto. Aviso de clube não precisa de segundos; a fila precisa de ritmo. */
 export const INTERVALO_DE_ENVIO_MS = 60 * 1000;
@@ -36,7 +37,7 @@ export class AgendadorDeEnvio implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(

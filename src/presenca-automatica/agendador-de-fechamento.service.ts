@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FechamentoAutomaticoService } from './fechamento-automatico.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 export const INTERVALO_DO_FECHAMENTO_MS = 60 * 60 * 1000;
 
@@ -38,7 +39,7 @@ export class AgendadorDeFechamento implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(

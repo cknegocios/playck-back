@@ -8,13 +8,15 @@ import { CheckerDeReferencia } from './checker-de-referencia.service';
 import { KeyReferenceRegistry } from './key-reference-checker';
 import { MedidorDeBucket } from './medidor-de-bucket.service';
 import { S3StorageProvider } from './s3-storage.provider';
+import { SupabaseStorageProvider } from './supabase-storage.provider';
 import { StorageService } from './storage.service';
 import { WorkerDeExclusao } from './worker-de-exclusao.service';
 import { STORAGE_PROVIDER } from './storage-provider.interface';
 import {
-  carregarStorageConfig,
+  carregarConfigDoFornecedor,
   STORAGE_CONFIG,
   type StorageConfig,
+  type SupabaseStorageConfig,
 } from './storage.config';
 
 /**
@@ -35,11 +37,18 @@ import {
   providers: [
     {
       provide: STORAGE_CONFIG,
-      useFactory: (config: ConfigService): StorageConfig =>
-        carregarStorageConfig(config),
+      useFactory: carregarConfigDoFornecedor,
       inject: [ConfigService],
     },
-    { provide: STORAGE_PROVIDER, useClass: S3StorageProvider },
+    {
+      provide: STORAGE_PROVIDER,
+      // SPEC-091/E: `STORAGE_PROVEDOR` escolhe; sem ela, o Spaces.
+      useFactory: (config: StorageConfig | SupabaseStorageConfig) =>
+        'bucketPublico' in config
+          ? new SupabaseStorageProvider(config)
+          : new S3StorageProvider(config),
+      inject: [STORAGE_CONFIG],
+    },
     StorageService,
     // A fila e o worker (TASK-005). O `AlertaDeStorage` é porta e não
     // `Logger` direto porque o teste precisa provar que o alerta disparou —

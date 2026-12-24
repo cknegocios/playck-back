@@ -47,6 +47,8 @@ export const CACHE_CONTROL_PUBLICO = 'public, max-age=3600';
  */
 export const CACHE_CONTROL_PRIVADO = 'private, max-age=900';
 
+const BUCKET_VALIDO = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+
 export const VARIAVEIS_DE_STORAGE = [
   'SPACES_REGION',
   'SPACES_ENDPOINT',
@@ -75,17 +77,90 @@ function obrigatoria(config: ConfigService, nome: string): string {
   return valor.trim();
 }
 
-function urlAbsoluta(nome: string, valor: string): URL {
+function urlAbsoluta(nome: string, valor: string, aceitarLocal = false): URL {
   let url: URL;
   try {
     url = new URL(valor);
   } catch {
     throw new ConfiguracaoDeStorageInvalida(`${nome} não é uma URL absoluta`);
   }
-  if (url.protocol !== 'https:') {
+  const local = aceitarLocal && url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !local) {
     throw new ConfiguracaoDeStorageInvalida(`${nome} precisa ser https`);
   }
   return url;
+}
+
+/**
+ * SPEC-091/E — o Supabase Storage. A chave S3 dele abre **todos** os buckets do
+ * projeto: só o Back pode tê-la.
+ */
+export interface SupabaseStorageConfig {
+  /** `https://<projeto>.supabase.co`, sem caminho. */
+  readonly url: string;
+  readonly region: string;
+  readonly bucketPublico: string;
+  readonly bucketPrivado: string;
+  readonly key: string;
+  readonly secret: string;
+}
+
+function nomeDeBucket(config: ConfigService, nome: string): string {
+  const valor = obrigatoria(config, nome);
+  if (!BUCKET_VALIDO.test(valor)) {
+    throw new ConfiguracaoDeStorageInvalida(
+      `${nome} não é um nome de bucket válido`,
+    );
+  }
+  return valor;
+}
+
+export function carregarSupabaseStorageConfig(
+  config: ConfigService,
+): SupabaseStorageConfig {
+  // O 127.0.0.1 é o Supabase local do CI, que não tem https.
+  const url = urlAbsoluta(
+    'SUPABASE_URL',
+    obrigatoria(config, 'SUPABASE_URL'),
+    true,
+  );
+  if (url.pathname !== '/') {
+    throw new ConfiguracaoDeStorageInvalida(
+      'SUPABASE_URL não pode ter caminho',
+    );
+  }
+  const bucketPublico = nomeDeBucket(config, 'SUPABASE_BUCKET_PUBLICO');
+  const bucketPrivado = nomeDeBucket(config, 'SUPABASE_BUCKET_PRIVADO');
+  // Iguais, a foto de pessoa iria para o bucket aberto.
+  if (bucketPublico === bucketPrivado) {
+    throw new ConfiguracaoDeStorageInvalida(
+      'SUPABASE_BUCKET_PUBLICO e SUPABASE_BUCKET_PRIVADO precisam ser diferentes',
+    );
+  }
+  return {
+    url: url.origin,
+    region: obrigatoria(config, 'SUPABASE_S3_REGION'),
+    bucketPublico,
+    bucketPrivado,
+    key: obrigatoria(config, 'SUPABASE_S3_KEY'),
+    secret: obrigatoria(config, 'SUPABASE_S3_SECRET'),
+  };
+}
+
+/** Sem `STORAGE_PROVEDOR`, é o Spaces, como sempre foi. */
+export function carregarConfigDoFornecedor(
+  config: ConfigService,
+): StorageConfig | SupabaseStorageConfig {
+  const provedor = config.get<string>('STORAGE_PROVEDOR') || 'spaces';
+  if (provedor === 'supabase') {
+    return carregarSupabaseStorageConfig(config);
+  }
+  if (provedor === 'spaces') {
+    return carregarStorageConfig(config);
+  }
+  throw new ConfiguracaoDeStorageInvalida(
+    'STORAGE_PROVEDOR precisa ser spaces ou supabase',
+  );
 }
 
 export function carregarStorageConfig(config: ConfigService): StorageConfig {
@@ -94,7 +169,7 @@ export function carregarStorageConfig(config: ConfigService): StorageConfig {
   const endpointBruto = obrigatoria(config, 'SPACES_ENDPOINT');
   const cdnBruto = obrigatoria(config, 'SPACES_CDN_URL');
 
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+  if (!BUCKET_VALIDO.test(bucket)) {
     throw new ConfiguracaoDeStorageInvalida(
       'SPACES_BUCKET não é um nome de bucket válido',
     );

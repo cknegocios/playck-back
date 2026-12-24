@@ -16,7 +16,10 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { PaymentConfigModule } from './payment-config/payment-config.module';
 import { PeopleModule } from './people/people.module';
 import { MatriculasModule } from './matriculas/matriculas.module';
+import { ContagemDoWorker } from './common/throttle/contagem-do-worker';
+import { conectorRegistrado } from './prisma/adaptador/conector-registrado';
 import { PrismaModule } from './prisma/prisma.module';
+import { PrismaService } from './prisma/prisma.service';
 import { ThrottlerPorUsuario } from './storage/limite-de-upload';
 import { StorageModule } from './storage/storage.module';
 import { EmailModule } from './email/email.module';
@@ -28,7 +31,16 @@ import { PreReservaModule } from './pre-reserva/pre-reserva.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+    ThrottlerModule.forRootAsync({
+      inject: [PrismaService],
+      useFactory: (prisma: PrismaService) => ({
+        throttlers: [{ name: 'default', ttl: 60_000, limit: 100 }],
+        // SPEC-091/D8 — só em Workers; em Node, a memória de sempre.
+        storage: conectorRegistrado()
+          ? new ContagemDoWorker(prisma)
+          : undefined,
+      }),
+    }),
     // O `ThrottlerPorUsuario` confere o Bearer token ele mesmo, porque
     // `APP_GUARD` roda ANTES do `JwtAuthGuard` de rota — ver o cabeçalho
     // de `limite-de-upload.ts`. Registro próprio, sem segredo fixado: o

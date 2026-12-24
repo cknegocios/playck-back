@@ -1,0 +1,11 @@
+{
+  "name": "playck-back-worker",
+  "private": true,
+  "description": "SPEC-091: só o que empacota o Back para Workers. Fora do package.json da raiz para a DigitalOcean não instalar.",
+  "dependencies": {
+    "bcryptjs": "3.0.3"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

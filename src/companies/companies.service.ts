@@ -13,7 +13,7 @@ import {
   travarEmailsParaCriarConta,
   TIMEOUT_DA_TRAVA_DE_EMAIL_MS,
 } from '../acesso/trava-de-email';
-import { LogoDaEmpresaService } from './logo-da-empresa.service';
+import { LogoDaEmpresaService, soLogoExterna } from './logo-da-empresa.service';
 import { AuthService } from '../auth/auth.service';
 import { LevelsService } from '../people/levels.service';
 import {
@@ -473,7 +473,11 @@ export class CompaniesService {
         where: { id },
         data: {
           nome: dto.nome,
-          logoUrl: dto.logoUrl,
+          // O nosso próprio endereço não é logo externa: fica como está.
+          // `null` explícito continua limpando a coluna.
+          logoUrl: dto.logoUrl
+            ? (soLogoExterna(dto.logoUrl) ?? undefined)
+            : dto.logoUrl,
           // `dto.esportes` não aparece aqui: desde a TASK-004 ele não tem
           // coluna para ir. Quem o consome é `sincronizarCatalogo`, acima.
         },

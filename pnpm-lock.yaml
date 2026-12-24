@@ -47,6 +47,9 @@ importers:
       '@prisma/driver-adapter-utils':
         specifier: 6.19.3
         version: 6.19.3
+      aws4fetch:
+        specifier: 1.0.20
+        version: 1.0.20
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -1512,6 +1515,9 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  aws4fetch@1.0.20:
+    resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
 
   babel-jest@30.4.1:
     resolution: {integrity: sha512-fATAbM8piYxkiXQp3RBXmZHxZVNJZAVXXfyeyCN2Tida3+qJ8ea9UxhiJ2y4fLO90ZImKt6k9FlcH2+rLkJGhw==}
@@ -5283,6 +5289,8 @@ snapshots:
       safer-buffer: 2.1.2
 
   asynckit@0.4.0: {}
+
+  aws4fetch@1.0.20: {}
 
   babel-jest@30.4.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:

@@ -942,8 +942,16 @@ src/
                    `adaptador/` (SPEC-091): o conector `pg` para Workers —
                    conexão por requisição, tradução de erro, segundo plano.
                    **Desligado em Node**: só vale se a entrada do processo o
-                   registrar (`registrarConector`), e hoje nenhuma registra
+                   registrar (`registrarConector`); só `worker/entrada.js` o faz
+  worker/          SPEC-091: as tarefas por cron e a porta de entrada (segredo
+                   e IP). Registros em JSON de uma linha
 ```
+
+**`worker/`, na raiz do repositório** (fora de `src/`), é o Back em Cloudflare
+Workers: entrada, `wrangler.jsonc` e dependências próprias (`npm ci`, para não
+pesar no build de Node). Lá os seis agendadores não sobem: um cron de 1 minuto
+chama cada tarefa. **Ainda não publicado e sem arquivos** (o SDK da AWS é
+trocado por um stub que recusa). Gate: job `worker` do `ci.yml`.
 
 **Padrão interno de módulo:** `*.module.ts`, `*.controller.ts`,
 `*.service.ts`, `*.service.spec.ts`, `dto/`. Serviço que virou fonte de
@@ -2112,6 +2120,12 @@ vem junto com o `@Throttle` em `LimiteDeLogin()` / `LimitePublico()`
 pelo mesmo motivo da INV-048. **Rota pública nova precisa usar as fábricas**;
 o gate é `contagem-por-ip.spec.ts`, que confere os handlers reais.
 
+**Em Workers a contagem é outra** (SPEC-091/D8,
+`common/throttle/contagem-do-worker.ts`): janela acima de 1 minuto conta na
+tabela `limites_de_tentativa`, e o limite geral, na memória da máquina. Em Node
+segue o `Map` do `@nestjs/throttler`, e a tabela fica vazia. Gate:
+`test/banco/spec-091-contagem-do-worker.db-spec.ts`.
+
 ### A lista de espera: uma tabela cuja regra mais cara não cabe nela (SPEC-064)
 
 `lista_de_espera` (migration `20260920200000`, SPEC-064/TASK-001) guarda **duas
@@ -2741,7 +2755,10 @@ ficam para o Israel):**
   rede fria, um arquivo de alguns milhares de linhas com turma volta a dar
   409/57014 sem disputa. O arquivo aceita até 2 MB (~15 mil linhas), mas o
   `bcrypt` antes da transação já leva ~70 ms por linha (5.000 linhas: 349 s de
-  requisição). Prazo por volume, ou um teto de linhas, é regra nova.
+  requisição). Prazo por volume, ou um teto de linhas, é regra nova. **Desde a
+  SPEC-091, no máximo 30 linhas sem convite por arquivo**
+  (`ALUNOS_SEM_CONVITE_DEMAIS`), o que limita o bcrypt; as convidadas seguem
+  sem teto.
 
 **Os gates**, por camada:
 

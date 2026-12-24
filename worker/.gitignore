@@ -1,0 +1,8 @@
+node_modules
+out
+.wrangler
+.dev.vars
+*.log
+.vapid.json
+wrangler.teste.json
+wrangler.producao.json

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PurgaDeAvisosService } from './purga-de-avisos.service';
+import { emWorkers } from '../prisma/adaptador/conector-registrado';
 
 /**
  * De hora em hora (SPEC-065/D12).
@@ -50,7 +51,7 @@ export class AgendadorDePurga implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get<string>('NODE_ENV') === 'test') {
+    if (this.config.get<string>('NODE_ENV') === 'test' || emWorkers()) {
       return;
     }
     const intervalo = Number(

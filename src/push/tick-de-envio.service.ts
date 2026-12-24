@@ -63,7 +63,8 @@ export interface ResultadoDoTick {
  * A versão anterior desta spec reivindicava 20 linhas e provava por aritmética
  * que o lote cabia no lease. A validação derrubou por dois motivos: o `timeout`
  * do `web-push` mede **inatividade de socket**, não duração, e `Promise.race`
- * **não cancela** a requisição — `sendNotification` não aceita `signal`. Pior:
+ * **não cancela** a requisição — `sendNotification` não aceita `signal` (desde
+ * a SPEC-091 o envio é por `fetch`, com duração total de 5 s e cancelamento). Pior:
  * ao parar no orçamento, as linhas já reivindicadas ficavam `enviando` até o
  * lease vencer.
  *

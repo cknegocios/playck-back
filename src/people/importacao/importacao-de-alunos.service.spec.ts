@@ -1412,6 +1412,31 @@ describe('SPEC-083/D5 — `convidar`', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  /** SPEC-091/I2 — quem conta para o teto é quem NÃO foi convidado. */
+  it('SPEC-091: 31 sem convite → 400, sem bcrypt nem transação; convidando um, passa', async () => {
+    const arquivo = [
+      'nome;email;telefone;nivel;turma 1;turma 2;turma 3',
+      ...Array.from(
+        { length: 31 },
+        (_, i) => `Aluno ${i};teto${i}@x.com;;Iniciante;;;`,
+      ),
+    ].join('\r\n');
+
+    const recusado = montar();
+    await expect(
+      recusado.servico.importar('c1', arquivo, { gestorId: GESTOR }),
+    ).rejects.toMatchObject({
+      response: { statusCode: 400, code: 'ALUNOS_SEM_CONVITE_DEMAIS' },
+    });
+    expect(recusado.prisma.$transaction).not.toHaveBeenCalled();
+
+    const { criados } = await montar().servico.importar('c1', arquivo, {
+      gestorId: GESTOR,
+      convidar: '2',
+    });
+    expect(criados).toHaveLength(31);
+  }, 60_000);
+
   it('ausente, vazio ou com espaços: ninguém é convidado, e todos ganham senha', async () => {
     for (const convidar of [undefined, '', '  ']) {
       const { servico: s } = montar();

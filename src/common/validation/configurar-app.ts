@@ -1,5 +1,5 @@
 import { ValidationPipe, type ValidationPipeOptions } from '@nestjs/common';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, LoggerService } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { opcoesDeCors } from './cors';
@@ -97,14 +97,20 @@ export function configurarApp(app: INestApplication): INestApplication {
  * verdade, com banco — o que esta máquina não faz. É risco declarado, não
  * pendência escondida.
  */
-export async function criarAppDeProducao(): Promise<INestApplication> {
+export async function criarAppDeProducao(
+  // SPEC-091: em Workers, `abortOnError: false`. O padrão do Nest é encerrar o
+  // processo quando a montagem falha, e lá não há processo a encerrar.
+  opcoes: { abortOnError?: boolean; logger?: LoggerService } = {},
+): Promise<INestApplication> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { NestFactory } = require('@nestjs/core') as {
-    NestFactory: { create: (m: unknown) => Promise<INestApplication> };
+    NestFactory: {
+      create: (m: unknown, o: object) => Promise<INestApplication>;
+    };
   };
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { AppModule } = require('../../app.module') as { AppModule: unknown };
-  const app = configurarApp(await NestFactory.create(AppModule));
+  const app = configurarApp(await NestFactory.create(AppModule, opcoes));
   // SPEC-070/D4 - o CORS entra AQUI, e nao no `bootstrap()`.
   //
   // Nao em `configurarApp`: aquela e compartilhada com `createTestApp` e
