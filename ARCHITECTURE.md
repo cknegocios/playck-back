@@ -2755,7 +2755,10 @@ ficam para o Israel):**
   rede fria, um arquivo de alguns milhares de linhas com turma volta a dar
   409/57014 sem disputa. O arquivo aceita até 2 MB (~15 mil linhas), mas o
   `bcrypt` antes da transação já leva ~70 ms por linha (5.000 linhas: 349 s de
-  requisição). Prazo por volume, ou um teto de linhas, é regra nova.
+  requisição). Prazo por volume, ou um teto de linhas, é regra nova. **Desde a
+  SPEC-091, no máximo 30 linhas sem convite por arquivo**
+  (`ALUNOS_SEM_CONVITE_DEMAIS`), o que limita o bcrypt; as convidadas seguem
+  sem teto.
 
 **Os gates**, por camada:
 
